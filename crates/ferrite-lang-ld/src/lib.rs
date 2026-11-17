@@ -424,33 +424,57 @@ impl LdProgram {
                         },
                     })?;
                     if IecValue::parse_literal(val_or_sym, Some(pty)).is_err() {
-                        let _ =
+                        let sym_ty =
                             SymbolResolver::validate_readable_symbol(tags, val_or_sym, &self.name)
                                 .map_err(|source| LdError::Ir {
                                     pou: self.name.clone(),
                                     source,
                                 })?;
+                        if !types_compatible(pty, sym_ty) {
+                            return Err(LdError::Ir {
+                                pou: self.name.clone(),
+                                source: IrError::TypeMismatch {
+                                    pou: self.name.clone(),
+                                    expected: pty,
+                                    actual: sym_ty,
+                                    context: format!(
+                                        "FB '{instance}' input pin '{pin}' <- '{val_or_sym}'"
+                                    ),
+                                },
+                            });
+                        }
                     }
                 }
                 for (pin, target) in outputs {
-                    if fb.kind.pin_type(pin).is_none() {
-                        return Err(LdError::Ir {
+                    let out_pty = fb.kind.pin_type(pin).ok_or_else(|| LdError::Ir {
+                        pou: self.name.clone(),
+                        source: IrError::Core {
                             pou: self.name.clone(),
-                            source: IrError::Core {
-                                pou: self.name.clone(),
-                                source: ferrite_core::CoreError::UnknownFbPin {
-                                    instance: instance.clone(),
-                                    pin: pin.clone(),
-                                },
+                            source: ferrite_core::CoreError::UnknownFbPin {
+                                instance: instance.clone(),
+                                pin: pin.clone(),
                             },
-                        });
-                    }
-                    let _ =
+                        },
+                    })?;
+                    let target_ty =
                         SymbolResolver::validate_writable_symbol(tags, target, &self.name, false)
                             .map_err(|source| LdError::Ir {
                             pou: self.name.clone(),
                             source,
                         })?;
+                    if !types_compatible(out_pty, target_ty) {
+                        return Err(LdError::Ir {
+                            pou: self.name.clone(),
+                            source: IrError::TypeMismatch {
+                                pou: self.name.clone(),
+                                expected: out_pty,
+                                actual: target_ty,
+                                context: format!(
+                                    "FB '{instance}' output pin '{pin}' -> '{target}'"
+                                ),
+                            },
+                        });
+                    }
                 }
                 Ok(())
             }
@@ -1555,6 +1579,75 @@ mod tests {
         compiled.execute(&mut ctx)?;
         // 3.7 rounds to 4, not truncated to 3!
         assert_eq!(ctx.read_symbol("IntOut")?, IecValue::Int(4));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_inline_fb_rejects_mismatched_input_and_output_pin_types()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut tags = TagTable::new();
+        tags.create_fb("Ton_1", ferrite_core::StandardFbKind::Ton);
+        tags.register_tag(TagEntry::new(
+            "Bad_Pt",
+            IecType::Bool,
+            None,
+            IecValue::Bool(false),
+            "",
+        ))?;
+        tags.register_tag(TagEntry::new(
+            "Bad_Q",
+            IecType::Time,
+            None,
+            IecValue::Time(0),
+            "",
+        ))?;
+
+        let ld_bad_in = LdProgram {
+            name: "fb_bad_in".to_string(),
+            comment: "".to_string(),
+            rungs: vec![LdRung {
+                id: "R1".to_string(),
+                comment: "".to_string(),
+                elements: vec![LdElement::InlineFb {
+                    instance: "Ton_1".to_string(),
+                    enable_pin: None,
+                    inputs: vec![("PT".to_string(), "Bad_Pt".to_string())],
+                    outputs: vec![],
+                }],
+                coils: vec![],
+            }],
+        };
+        assert!(matches!(
+            ld_bad_in.validate(&tags),
+            Err(LdError::Ir {
+                source: IrError::TypeMismatch { .. },
+                ..
+            })
+        ));
+
+        let ld_bad_out = LdProgram {
+            name: "fb_bad_out".to_string(),
+            comment: "".to_string(),
+            rungs: vec![LdRung {
+                id: "R1".to_string(),
+                comment: "".to_string(),
+                elements: vec![LdElement::InlineFb {
+                    instance: "Ton_1".to_string(),
+                    enable_pin: None,
+                    inputs: vec![],
+                    outputs: vec![("Q".to_string(), "Bad_Q".to_string())],
+                }],
+                coils: vec![],
+            }],
+        };
+        assert!(matches!(
+            ld_bad_out.validate(&tags),
+            Err(LdError::Ir {
+                source: IrError::TypeMismatch { .. },
+                ..
+            })
+        ));
 
         Ok(())
     }
