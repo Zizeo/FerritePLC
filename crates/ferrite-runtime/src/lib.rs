@@ -147,6 +147,20 @@ impl TraceBuffer {
         }
     }
 
+    /// Updates `traced_tags` with remapped IDs and re-seeds recycled buffers when tag count changes.
+    pub(crate) fn remap_traced_tags(&mut self, traced: Vec<TagId>) {
+        let len_changed = self.traced_tags.len() != traced.len();
+        self.traced_tags = traced;
+        if len_changed {
+            self.recycled_vecs.clear();
+            let to_seed = self.capacity.saturating_sub(self.samples.len());
+            for _ in 0..to_seed {
+                self.recycled_vecs
+                    .push(Vec::with_capacity(self.traced_tags.len()));
+            }
+        }
+    }
+
     pub fn push(&mut self, sample: TraceSample) {
         if self.capacity == 0 {
             return;
@@ -1396,9 +1410,23 @@ impl PlcRuntime {
             .map(|fb| (fb.name.clone(), fb.clone()))
             .collect();
 
+        // Snapshot traced tag names so TraceBuffer::traced_tags can be remapped after reload
+        let traced_tag_names: Vec<String> = self
+            .trace_buffer
+            .traced_tags
+            .iter()
+            .filter_map(|&id| self.tags.get_tag_by_id(id).map(|t| t.name.clone()))
+            .collect();
+
         // Replace TagTable so TagId/FbId indices match compiled_tasks 1:1
         self.tags = new_tags;
         self.input_tag_bindings.clear();
+
+        let remapped_traced: Vec<TagId> = traced_tag_names
+            .iter()
+            .filter_map(|name| self.tags.tag_id(name))
+            .collect();
+        self.trace_buffer.remap_traced_tags(remapped_traced);
 
         // Restore matching live values/forces, initialize newly added mapped tags,
         // and rebuild input_tag_bindings from the updated TagTable
@@ -1441,12 +1469,30 @@ impl PlcRuntime {
             }
         }
 
-        // Restore matching FB runtime states when FB kind matches
+        // Restore matching FB dynamic runtime states when FB kind matches (preserving new static config)
         for fb in self.tags.fbs_mut() {
             if let Some(old_fb) = saved_fbs.get(&fb.name)
                 && old_fb.kind == fb.kind
             {
-                *fb = old_fb.clone();
+                fb.in_bool = old_fb.in_bool;
+                fb.r_bool = old_fb.r_bool;
+                fb.s_bool = old_fb.s_bool;
+                fb.ld_bool = old_fb.ld_bool;
+                fb.cd_bool = old_fb.cd_bool;
+                fb.q = old_fb.q;
+                fb.qu = old_fb.qu;
+                fb.qd = old_fb.qd;
+                fb.et_ms = old_fb.et_ms;
+                fb.cv = old_fb.cv;
+                fb.err_real = old_fb.err_real;
+                fb.out_real = old_fb.out_real;
+                fb.integral_accum = old_fb.integral_accum;
+                fb.prev_err = old_fb.prev_err;
+                fb.has_prev_sample = old_fb.has_prev_sample;
+                fb.direct_err_mode = old_fb.direct_err_mode;
+                fb.prev_in = old_fb.prev_in;
+                fb.prev_cd = old_fb.prev_cd;
+                fb.running = old_fb.running;
             }
         }
 
@@ -2397,6 +2443,131 @@ mod tests {
             matches!(res, Err(ScenarioError::AssertionFailed { .. })),
             "Expected AssertionFailed for top-level scenario assert, got {res:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_reload_remaps_trace_buffer_traced_tags_after_tag_deletion()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::TagEntry;
+        use ferrite_project::{
+            CURRENT_SCHEMA_VERSION, FbInstancesFile, GlobalTagsFile, ProjectManifest,
+            ScenariosFile, TaskConfig, TaskKind,
+        };
+
+        let mut proj = Project {
+            root_dir: env::temp_dir().join("ferrite_plc_trace_remap_unused"),
+            manifest: ProjectManifest {
+                schema_version: CURRENT_SCHEMA_VERSION,
+                name: "trace_remap_plant".to_string(),
+                version: "0.1.0".to_string(),
+                scan_cycle_ms: 10,
+                watchdog_us: 10_000,
+                tasks: vec![TaskConfig {
+                    name: "MainTask".to_string(),
+                    kind: TaskKind::Continuous,
+                    priority: 1,
+                    interval_ms: 10,
+                    trigger_symbol: None,
+                    pou_order: vec![],
+                }],
+                pous: vec![],
+            },
+            global_tags: GlobalTagsFile {
+                tags: vec![
+                    TagEntry::new("Tag_A", IecType::Bool, None, IecValue::Bool(false), "A"),
+                    TagEntry::new("Tag_B", IecType::Int, None, IecValue::Int(0), "B"),
+                    TagEntry::new("Tag_C", IecType::Int, None, IecValue::Int(0), "C"),
+                ],
+            },
+            fb_instances: FbInstancesFile::default(),
+            pous: HashMap::new(),
+            scenarios: ScenariosFile::default(),
+        };
+
+        let mut runtime = PlcRuntime::from_project(&proj)?;
+        let id_a = runtime.tags.tag_id("Tag_A").ok_or("Tag_A")?;
+        let id_b = runtime.tags.tag_id("Tag_B").ok_or("Tag_B")?;
+        let id_c = runtime.tags.tag_id("Tag_C").ok_or("Tag_C")?;
+        runtime.configure_trace(&[id_a, id_b, id_c], 4);
+
+        // Delete Tag_A so Tag_B and Tag_C shift indices on reload
+        proj.global_tags.tags.retain(|t| t.name != "Tag_A");
+        runtime.reload_from_project_preserving_state(&proj)?;
+
+        let new_id_b = runtime.tags.tag_id("Tag_B").ok_or("Tag_B after reload")?;
+        let new_id_c = runtime.tags.tag_id("Tag_C").ok_or("Tag_C after reload")?;
+        assert_eq!(runtime.trace_buffer.traced_tags, vec![new_id_b, new_id_c]);
+
+        runtime.set_stimulus("Tag_B", IecValue::Int(111))?;
+        runtime.set_stimulus("Tag_C", IecValue::Int(222))?;
+        runtime.step_scan()?;
+
+        let samples = runtime.drain_trace();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].get_value(new_id_b), Some(&IecValue::Int(111)));
+        assert_eq!(samples[0].get_value(new_id_c), Some(&IecValue::Int(222)));
+        Ok(())
+    }
+
+    #[test]
+    fn test_reload_preserves_fb_runtime_state_but_updates_static_config()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::StandardFbKind;
+        use ferrite_project::{
+            CURRENT_SCHEMA_VERSION, FbInstancesFile, GlobalTagsFile, ProjectManifest,
+            ScenariosFile, TaskConfig, TaskKind,
+        };
+
+        let mut fb = FbInstance::new("Timer_1", StandardFbKind::Ton);
+        fb.pt_ms = 1000;
+        fb.comment = "Initial".to_string();
+
+        let mut proj = Project {
+            root_dir: env::temp_dir().join("ferrite_plc_fb_cfg_reload_unused"),
+            manifest: ProjectManifest {
+                schema_version: CURRENT_SCHEMA_VERSION,
+                name: "fb_cfg_reload_plant".to_string(),
+                version: "0.1.0".to_string(),
+                scan_cycle_ms: 10,
+                watchdog_us: 10_000,
+                tasks: vec![TaskConfig {
+                    name: "MainTask".to_string(),
+                    kind: TaskKind::Continuous,
+                    priority: 1,
+                    interval_ms: 10,
+                    trigger_symbol: None,
+                    pou_order: vec![],
+                }],
+                pous: vec![],
+            },
+            global_tags: GlobalTagsFile::default(),
+            fb_instances: FbInstancesFile {
+                instances: vec![fb],
+            },
+            pous: HashMap::new(),
+            scenarios: ScenariosFile::default(),
+        };
+
+        let mut runtime = PlcRuntime::from_project(&proj)?;
+        if let Some(live_fb) = runtime.tags.get_fb_mut("Timer_1") {
+            live_fb.et_ms = 250;
+            live_fb.q = true;
+            live_fb.running = true;
+        }
+
+        // Update static config in project
+        proj.fb_instances.instances[0].pt_ms = 5000;
+        proj.fb_instances.instances[0].comment = "Updated".to_string();
+
+        runtime.reload_from_project_preserving_state(&proj)?;
+
+        let reloaded_fb = runtime.tags.get_fb("Timer_1").ok_or("Timer_1")?;
+        assert_eq!(reloaded_fb.et_ms, 250);
+        assert!(reloaded_fb.q);
+        assert!(reloaded_fb.running);
+        assert_eq!(reloaded_fb.pt_ms, 5000);
+        assert_eq!(reloaded_fb.comment, "Updated");
         Ok(())
     }
 }
