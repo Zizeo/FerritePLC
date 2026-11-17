@@ -4,10 +4,10 @@ use std::time::Instant;
 
 use ferrite_core::{
     AccessWidth, ActiveAlarm, AlarmCondition, AlarmDefinition, AlarmEventRecord, AlarmSeverity,
-    CoreError, DirectAddress, ExecutablePou, IecType, IecValue, MemoryArea, PouId, ProcessImage,
-    RuntimeError, ScanContext, TagId, TagTable,
+    AlarmState, CoreError, DirectAddress, ExecutablePou, FbInstance, IecType, IecValue,
+    MemoryArea, PouId, ProcessImage, RuntimeError, ScanContext, TagId, TagTable,
 };
-use ferrite_project::{Project, ProjectError, SimScenario, TaskKind};
+use ferrite_project::{AssertOp, Project, ProjectError, ScenarioAssert, SimScenario, TaskKind};
 
 /// Preemptive & Multi-Task Scheduler runtime representation of a scheduled task.
 pub struct ScheduledTask {
@@ -94,6 +94,7 @@ pub struct TraceBuffer {
     pub traced_tags: Vec<TagId>,
     pub capacity: usize,
     pub samples: VecDeque<TraceSample>,
+    recycled_vecs: Vec<Vec<(TagId, IecValue)>>,
 }
 
 impl TraceBuffer {
@@ -102,6 +103,7 @@ impl TraceBuffer {
             traced_tags: Vec::new(),
             capacity,
             samples: VecDeque::with_capacity(capacity),
+            recycled_vecs: Vec::with_capacity(capacity),
         }
     }
 
@@ -109,8 +111,39 @@ impl TraceBuffer {
         self.traced_tags = traced.to_vec();
         self.capacity = capacity;
         self.samples.clear();
+        self.recycled_vecs.clear();
         if capacity > 0 {
             self.samples.reserve(capacity);
+            self.recycled_vecs.reserve(capacity);
+            for _ in 0..capacity {
+                self.recycled_vecs.push(Vec::with_capacity(traced.len()));
+            }
+        }
+    }
+
+    /// Obtains a pre-allocated or recycled sample buffer to avoid per-scan heap allocations.
+    pub(crate) fn take_values_buf(&mut self) -> Vec<(TagId, IecValue)> {
+        if let Some(mut v) = self.recycled_vecs.pop() {
+            v.clear();
+            v
+        } else if self.capacity > 0
+            && self.samples.len() >= self.capacity
+            && let Some(mut old) = self.samples.pop_front()
+        {
+            old.values.clear();
+            old.values
+        } else {
+            Vec::with_capacity(self.traced_tags.len())
+        }
+    }
+
+    /// Clears stored samples while recycling their backing buffers up to `capacity`.
+    pub(crate) fn clear_samples(&mut self) {
+        while let Some(mut old) = self.samples.pop_front() {
+            if self.recycled_vecs.len() < self.capacity {
+                old.values.clear();
+                self.recycled_vecs.push(old.values);
+            }
         }
     }
 
@@ -118,8 +151,13 @@ impl TraceBuffer {
         if self.capacity == 0 {
             return;
         }
-        if self.samples.len() >= self.capacity {
-            self.samples.pop_front();
+        while self.samples.len() >= self.capacity {
+            if let Some(mut old) = self.samples.pop_front()
+                && self.recycled_vecs.len() < self.capacity
+            {
+                old.values.clear();
+                self.recycled_vecs.push(old.values);
+            }
         }
         self.samples.push_back(sample);
     }
@@ -506,10 +544,14 @@ impl PlcRuntime {
         self.process_image.latch_inputs();
         self.tags.reset_fbs();
 
-        self.alarms.clear();
+        for alarm in &mut self.alarms {
+            alarm.state = AlarmState::Normal;
+            alarm.last_transition_ms = 0;
+            alarm.trigger_count = 0;
+        }
         self.alarm_journal.clear();
         self.task_deadline_violations.clear();
-        self.trace_buffer.samples.clear();
+        self.trace_buffer.clear_samples();
         self.scan_count = 0;
         self.virtual_time_ms = 0;
         self.last_scan_duration_us = 0;
@@ -709,7 +751,7 @@ impl PlcRuntime {
 
         // High-frequency synchronous in-scan trace buffer sampling (O(traced_tags) complexity)
         if self.trace_buffer.capacity > 0 && !self.trace_buffer.traced_tags.is_empty() {
-            let mut values = Vec::with_capacity(self.trace_buffer.traced_tags.len());
+            let mut values = self.trace_buffer.take_values_buf();
             for &id in &self.trace_buffer.traced_tags {
                 if let Some(tag) = self.tags.get_tag_by_id(id) {
                     let val = if tag.forced.is_some() {
@@ -845,226 +887,18 @@ impl PlcRuntime {
 
                     // Evaluate explicit ScenarioAssert assertions (FB instances, range gates, operators)
                     for assert in &step.asserts {
-                        let (target_sym, expected_val) =
-                            if let Some((fb, field)) = assert.target_fb_and_field() {
-                                let sym = format!("{fb}.{field}");
-                                (sym, assert.value.clone())
-                            } else if let Some(ref step_name) = assert.sfc_step {
-                                let sym = format!("{step_name}.state");
-                                (sym, assert.value.clone().or(Some(IecValue::Bool(true))))
-                            } else if !assert.fb.is_empty() {
-                                (assert.fb.clone(), assert.value.clone())
-                            } else {
-                                continue;
-                            };
-
-                        let actual = self.read_value(&target_sym).map_err(|source| {
-                            ScenarioError::Runtime {
-                                scenario: scenario.name.clone(),
-                                scan: scan_idx,
-                                source,
-                            }
-                        })?;
-
-                        match assert.op {
-                            ferrite_project::AssertOp::Equal => {
-                                let expected =
-                                    expected_val.ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "Assertion requires expected value"
-                                                .to_string(),
-                                        },
-                                    })?;
-                                let coerced = expected
-                                    .coerce_to(actual.iec_type())
-                                    .unwrap_or(expected.clone());
-                                if actual != coerced {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: coerced,
-                                        actual,
-                                    });
-                                }
-                            }
-                            ferrite_project::AssertOp::NotEqual => {
-                                let expected =
-                                    expected_val.ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "Assertion requires expected value"
-                                                .to_string(),
-                                        },
-                                    })?;
-                                let coerced = expected
-                                    .coerce_to(actual.iec_type())
-                                    .unwrap_or(expected.clone());
-                                if actual == coerced {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: IecValue::String(format!("!= {coerced}")),
-                                        actual,
-                                    });
-                                }
-                            }
-                            ferrite_project::AssertOp::LessThan => {
-                                let expected =
-                                    expected_val.ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "Assertion requires expected value"
-                                                .to_string(),
-                                        },
-                                    })?;
-                                let coerced = expected
-                                    .coerce_to(actual.iec_type())
-                                    .unwrap_or(expected.clone());
-                                if actual.partial_cmp(&coerced) != Some(std::cmp::Ordering::Less) {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: IecValue::String(format!("< {coerced}")),
-                                        actual,
-                                    });
-                                }
-                            }
-                            ferrite_project::AssertOp::LessEqual => {
-                                let expected =
-                                    expected_val.ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "Assertion requires expected value"
-                                                .to_string(),
-                                        },
-                                    })?;
-                                let coerced = expected
-                                    .coerce_to(actual.iec_type())
-                                    .unwrap_or(expected.clone());
-                                if !matches!(
-                                    actual.partial_cmp(&coerced),
-                                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
-                                ) {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: IecValue::String(format!("<= {coerced}")),
-                                        actual,
-                                    });
-                                }
-                            }
-                            ferrite_project::AssertOp::GreaterThan => {
-                                let expected =
-                                    expected_val.ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "Assertion requires expected value"
-                                                .to_string(),
-                                        },
-                                    })?;
-                                let coerced = expected
-                                    .coerce_to(actual.iec_type())
-                                    .unwrap_or(expected.clone());
-                                if actual.partial_cmp(&coerced) != Some(std::cmp::Ordering::Greater)
-                                {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: IecValue::String(format!("> {coerced}")),
-                                        actual,
-                                    });
-                                }
-                            }
-                            ferrite_project::AssertOp::GreaterEqual => {
-                                let expected =
-                                    expected_val.ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "Assertion requires expected value"
-                                                .to_string(),
-                                        },
-                                    })?;
-                                let coerced = expected
-                                    .coerce_to(actual.iec_type())
-                                    .unwrap_or(expected.clone());
-                                if !matches!(
-                                    actual.partial_cmp(&coerced),
-                                    Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
-                                ) {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: IecValue::String(format!(">= {coerced}")),
-                                        actual,
-                                    });
-                                }
-                            }
-                            ferrite_project::AssertOp::InRange => {
-                                let min =
-                                    assert.min.as_ref().ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "InRange requires min".to_string(),
-                                        },
-                                    })?;
-                                let max =
-                                    assert.max.as_ref().ok_or_else(|| ScenarioError::Runtime {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        source: RuntimeError::ExecutionError {
-                                            pou: scenario.name.clone(),
-                                            message: "InRange requires max".to_string(),
-                                        },
-                                    })?;
-                                let coerced_min =
-                                    min.coerce_to(actual.iec_type()).unwrap_or(min.clone());
-                                let coerced_max =
-                                    max.coerce_to(actual.iec_type()).unwrap_or(max.clone());
-                                let in_min = matches!(
-                                    actual.partial_cmp(&coerced_min),
-                                    Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
-                                );
-                                let in_max = matches!(
-                                    actual.partial_cmp(&coerced_max),
-                                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
-                                );
-                                if !(in_min && in_max) {
-                                    return Err(ScenarioError::AssertionFailed {
-                                        scenario: scenario.name.clone(),
-                                        scan: scan_idx,
-                                        symbol: target_sym,
-                                        expected: IecValue::String(format!(
-                                            "in [{coerced_min}, {coerced_max}]"
-                                        )),
-                                        actual,
-                                    });
-                                }
-                            }
+                        if self.verify_scenario_assert(&scenario.name, scan_idx, assert)? {
+                            assertions_verified += 1;
                         }
-                        assertions_verified += 1;
                     }
                 }
+            }
+        }
+
+        // Evaluate top-level scenario assertions at completion scan
+        for assert in &scenario.asserts {
+            if self.verify_scenario_assert(&scenario.name, scenario.total_scans, assert)? {
+                assertions_verified += 1;
             }
         }
 
@@ -1074,6 +908,172 @@ impl PlcRuntime {
             assertions_verified,
             max_scan_duration_us: self.max_scan_duration_us,
         })
+    }
+
+    fn verify_scenario_assert(
+        &self,
+        scenario_name: &str,
+        scan_idx: u64,
+        assert: &ScenarioAssert,
+    ) -> Result<bool, ScenarioError> {
+        let (target_sym, expected_val) = if let Some((fb, field)) = assert.target_fb_and_field() {
+            (format!("{fb}.{field}"), assert.value.clone())
+        } else if let Some(ref step_name) = assert.sfc_step {
+            (
+                format!("{step_name}.state"),
+                assert.value.clone().or(Some(IecValue::Bool(true))),
+            )
+        } else if !assert.fb.is_empty() {
+            (assert.fb.clone(), assert.value.clone())
+        } else {
+            return Ok(false);
+        };
+
+        let actual = self
+            .read_value(&target_sym)
+            .map_err(|source| ScenarioError::Runtime {
+                scenario: scenario_name.to_string(),
+                scan: scan_idx,
+                source,
+            })?;
+
+        let require_coerced = |val: &Option<IecValue>| -> Result<IecValue, ScenarioError> {
+            let expected = val.as_ref().ok_or_else(|| ScenarioError::Runtime {
+                scenario: scenario_name.to_string(),
+                scan: scan_idx,
+                source: RuntimeError::ExecutionError {
+                    pou: scenario_name.to_string(),
+                    message: "Assertion requires expected value".to_string(),
+                },
+            })?;
+            Ok(expected
+                .coerce_to(actual.iec_type())
+                .unwrap_or_else(|_| expected.clone()))
+        };
+
+        match assert.op {
+            AssertOp::Equal => {
+                let coerced = require_coerced(&expected_val)?;
+                if actual != coerced {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: coerced,
+                        actual,
+                    });
+                }
+            }
+            AssertOp::NotEqual => {
+                let coerced = require_coerced(&expected_val)?;
+                if actual == coerced {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: IecValue::String(format!("!= {coerced}")),
+                        actual,
+                    });
+                }
+            }
+            AssertOp::LessThan => {
+                let coerced = require_coerced(&expected_val)?;
+                if actual.partial_cmp(&coerced) != Some(std::cmp::Ordering::Less) {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: IecValue::String(format!("< {coerced}")),
+                        actual,
+                    });
+                }
+            }
+            AssertOp::LessEqual => {
+                let coerced = require_coerced(&expected_val)?;
+                if !matches!(
+                    actual.partial_cmp(&coerced),
+                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+                ) {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: IecValue::String(format!("<= {coerced}")),
+                        actual,
+                    });
+                }
+            }
+            AssertOp::GreaterThan => {
+                let coerced = require_coerced(&expected_val)?;
+                if actual.partial_cmp(&coerced) != Some(std::cmp::Ordering::Greater) {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: IecValue::String(format!("> {coerced}")),
+                        actual,
+                    });
+                }
+            }
+            AssertOp::GreaterEqual => {
+                let coerced = require_coerced(&expected_val)?;
+                if !matches!(
+                    actual.partial_cmp(&coerced),
+                    Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+                ) {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: IecValue::String(format!(">= {coerced}")),
+                        actual,
+                    });
+                }
+            }
+            AssertOp::InRange => {
+                let min = assert.min.as_ref().ok_or_else(|| ScenarioError::Runtime {
+                    scenario: scenario_name.to_string(),
+                    scan: scan_idx,
+                    source: RuntimeError::ExecutionError {
+                        pou: scenario_name.to_string(),
+                        message: "InRange requires min".to_string(),
+                    },
+                })?;
+                let max = assert.max.as_ref().ok_or_else(|| ScenarioError::Runtime {
+                    scenario: scenario_name.to_string(),
+                    scan: scan_idx,
+                    source: RuntimeError::ExecutionError {
+                        pou: scenario_name.to_string(),
+                        message: "InRange requires max".to_string(),
+                    },
+                })?;
+                let coerced_min = min
+                    .coerce_to(actual.iec_type())
+                    .unwrap_or_else(|_| min.clone());
+                let coerced_max = max
+                    .coerce_to(actual.iec_type())
+                    .unwrap_or_else(|_| max.clone());
+                let in_min = matches!(
+                    actual.partial_cmp(&coerced_min),
+                    Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+                );
+                let in_max = matches!(
+                    actual.partial_cmp(&coerced_max),
+                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+                );
+                if !(in_min && in_max) {
+                    return Err(ScenarioError::AssertionFailed {
+                        scenario: scenario_name.to_string(),
+                        scan: scan_idx,
+                        symbol: target_sym,
+                        expected: IecValue::String(format!("in [{coerced_min}, {coerced_max}]")),
+                        actual,
+                    });
+                }
+            }
+        }
+
+        Ok(true)
     }
 
     /// Registers a new ISA-18.2 alarm definition into the runtime.
@@ -1368,20 +1368,85 @@ impl PlcRuntime {
     ) -> Result<ReloadReport, ProjectError> {
         let (new_tags, compiled_tasks) = project.compile_tasks()?;
 
-        // Synchronize any newly declared global tags without overwriting existing tag values or forces
-        for tag in new_tags.tags() {
-            if self.tags.get_tag(&tag.name).is_none() {
-                let _ = self.tags.register_tag(tag.clone());
-                if let Some(addr) = tag.address {
+        // Snapshot existing live tag values and active forces by tag name
+        let saved_tags: HashMap<String, (Option<IecValue>, Option<IecValue>)> = self
+            .tags
+            .tags()
+            .iter()
+            .map(|tag| {
+                let live_val = if tag.forced.is_none()
+                    && let Some(addr) = tag.address
+                {
+                    self.process_image
+                        .read(addr, tag.data_type)
+                        .ok()
+                        .or_else(|| tag.value.clone())
+                } else {
+                    tag.value.clone()
+                };
+                (tag.name.clone(), (live_val, tag.forced.clone()))
+            })
+            .collect();
+
+        // Snapshot existing FB runtime states by instance name
+        let saved_fbs: HashMap<String, FbInstance> = self
+            .tags
+            .fbs()
+            .iter()
+            .map(|fb| (fb.name.clone(), fb.clone()))
+            .collect();
+
+        // Replace TagTable so TagId/FbId indices match compiled_tasks 1:1
+        self.tags = new_tags;
+        self.input_tag_bindings.clear();
+
+        // Restore matching live values/forces, initialize newly added mapped tags,
+        // and rebuild input_tag_bindings from the updated TagTable
+        let tag_count = self.tags.tags().len();
+        for idx in 0..tag_count {
+            let id = TagId(idx);
+            if let Some(tag) = self.tags.get_tag_mut_by_id(id) {
+                if let Some((saved_val, saved_forced)) = saved_tags.get(&tag.name) {
+                    if let Some(v) = saved_val
+                        && let Ok(coerced) = v.coerce_to(tag.data_type)
+                    {
+                        tag.value = Some(coerced.clone());
+                        if let Some(addr) = tag.address
+                            && addr.area != MemoryArea::Input
+                        {
+                            let _ = self.process_image.write(addr, &coerced);
+                        }
+                    }
+                    if let Some(f) = saved_forced
+                        && let Ok(coerced_f) = f.coerce_to(tag.data_type)
+                    {
+                        tag.forced = Some(coerced_f.clone());
+                        if let Some(addr) = tag.address {
+                            let _ = self.process_image.force(addr, &coerced_f);
+                        }
+                    }
+                } else if let Some(addr) = tag.address {
                     if addr.area == MemoryArea::Input {
                         let _ = self.process_image.set_hw_input(addr, &tag.initial_value);
-                        if let Some(new_id) = self.tags.tag_id(&tag.name) {
-                            self.input_tag_bindings.push((new_id, addr, tag.data_type));
-                        }
                     } else {
                         let _ = self.process_image.write(addr, &tag.initial_value);
                     }
                 }
+
+                if let Some(addr) = tag.address
+                    && addr.area == MemoryArea::Input
+                {
+                    self.input_tag_bindings.push((id, addr, tag.data_type));
+                }
+            }
+        }
+
+        // Restore matching FB runtime states when FB kind matches
+        for fb in self.tags.fbs_mut() {
+            if let Some(old_fb) = saved_fbs.get(&fb.name)
+                && old_fb.kind == fb.kind
+            {
+                *fb = old_fb.clone();
             }
         }
 
@@ -2139,6 +2204,199 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_cold_restart_preserves_alarm_definitions() -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::TagEntry;
+        use ferrite_project::{
+            CURRENT_SCHEMA_VERSION, FbInstancesFile, GlobalTagsFile, ProjectManifest,
+            ScenariosFile, TaskConfig, TaskKind,
+        };
+
+        let proj = Project {
+            root_dir: env::temp_dir().join("ferrite_plc_cold_alarm_unused"),
+            manifest: ProjectManifest {
+                schema_version: CURRENT_SCHEMA_VERSION,
+                name: "cold_alarm_plant".to_string(),
+                version: "0.1.0".to_string(),
+                scan_cycle_ms: 50,
+                watchdog_us: 10_000,
+                tasks: vec![TaskConfig {
+                    name: "MainTask".to_string(),
+                    kind: TaskKind::Continuous,
+                    priority: 1,
+                    interval_ms: 50,
+                    trigger_symbol: None,
+                    pou_order: vec![],
+                }],
+                pous: vec![],
+            },
+            global_tags: GlobalTagsFile {
+                tags: vec![TagEntry::new(
+                    "Tank_Temp",
+                    IecType::Real,
+                    None,
+                    IecValue::Real(20.0),
+                    "Tank temperature",
+                )],
+            },
+            fb_instances: FbInstancesFile::default(),
+            pous: HashMap::new(),
+            scenarios: ScenariosFile::default(),
+        };
+
+        let mut runtime = PlcRuntime::from_project(&proj)?;
+        runtime.set_stimulus("Tank_Temp", IecValue::Real(85.0))?;
+        runtime.step_scan()?;
+        assert_eq!(runtime.active_alarms().len(), 1);
+
+        runtime.cold_restart()?;
+        assert!(runtime.active_alarms().is_empty());
+        assert!(runtime.alarm_journal().is_empty());
+
+        runtime.set_stimulus("Tank_Temp", IecValue::Real(85.0))?;
+        runtime.step_scan()?;
+        assert_eq!(runtime.active_alarms().len(), 1);
+        assert_eq!(runtime.active_alarms()[0].definition.id, "ALM_HIGH_TEMP");
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_reload_from_project_preserving_state_handles_tag_deletion_and_new_fb()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::TagEntry;
+        use ferrite_project::{
+            CURRENT_SCHEMA_VERSION, FbInstancesFile, GlobalTagsFile, PouManifestEntry, PouSource,
+            ProjectManifest, ScenariosFile, TaskConfig, TaskKind,
+        };
+
+        let mut pous = HashMap::new();
+        pous.insert(
+            "fbd_main".to_string(),
+            PouSource::Fbd(serde_json::from_str(
+                r#"{"name": "fbd_main", "blocks": []}"#,
+            )?),
+        );
+
+        let mut proj = Project {
+            root_dir: env::temp_dir().join("ferrite_plc_reload_del_fb_unused"),
+            manifest: ProjectManifest {
+                schema_version: CURRENT_SCHEMA_VERSION,
+                name: "reload_del_fb_plant".to_string(),
+                version: "0.1.0".to_string(),
+                scan_cycle_ms: 10,
+                watchdog_us: 10_000,
+                tasks: vec![TaskConfig {
+                    name: "MainTask".to_string(),
+                    kind: TaskKind::Continuous,
+                    priority: 1,
+                    interval_ms: 10,
+                    trigger_symbol: None,
+                    pou_order: vec!["fbd_main".to_string()],
+                }],
+                pous: vec![PouManifestEntry {
+                    name: "fbd_main".to_string(),
+                    language: LanguageKind::Fbd,
+                    path: "pous/fbd_main.fbd.json".to_string(),
+                }],
+            },
+            global_tags: GlobalTagsFile {
+                tags: vec![
+                    TagEntry::new("Tag_A", IecType::Bool, None, IecValue::Bool(false), "A"),
+                    TagEntry::new("Tag_B", IecType::Int, None, IecValue::Int(0), "B"),
+                ],
+            },
+            fb_instances: FbInstancesFile::default(),
+            pous,
+            scenarios: ScenariosFile::default(),
+        };
+
+        let mut runtime = PlcRuntime::from_project(&proj)?;
+        runtime.set_stimulus("Tag_B", IecValue::Int(42))?;
+
+        // Mutate project: remove Tag_A, add Tag_C, and add TON FB block T_New -> Tag_C
+        proj.global_tags.tags.retain(|t| t.name != "Tag_A");
+        proj.global_tags.tags.push(TagEntry::new(
+            "Tag_C",
+            IecType::Bool,
+            None,
+            IecValue::Bool(false),
+            "C",
+        ));
+        proj.pous.insert(
+            "fbd_main".to_string(),
+            PouSource::Fbd(serde_json::from_str(
+                r#"{
+                    "name": "fbd_main",
+                    "blocks": [
+                        {
+                            "id": "Blk_T_New",
+                            "op": "STANDARD_FB",
+                            "instance": "T_New",
+                            "fb_type": "TON",
+                            "inputs": {
+                                "IN": { "kind": "value", "expr": "TRUE" },
+                                "PT": { "kind": "value", "expr": "T#10ms" }
+                            },
+                            "outputs": {
+                                "Q": "Tag_C"
+                            }
+                        }
+                    ]
+                }"#,
+            )?),
+        );
+
+        let report = runtime.reload_from_project_preserving_state(&proj)?;
+        assert!(report.is_success());
+
+        runtime.step_scan()?;
+        runtime.step_scan()?;
+
+        assert_eq!(runtime.read_value("Tag_B")?, IecValue::Int(42));
+        assert_eq!(runtime.read_value("Tag_C")?, IecValue::Bool(true));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_run_scenario_executes_top_level_scenario_asserts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_project::{AssertOp, ScenarioAssert};
+
+        let temp_dir = env::temp_dir().join("ferrite_plc_top_assert_test");
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let project = Project::scaffold(&temp_dir, "top_assert_plant")?;
+        let mut runtime = PlcRuntime::from_project(&project)?;
+
+        let scenario = SimScenario {
+            name: "top_level_assert_check".to_string(),
+            description: "Failing top-level ScenarioAssert".to_string(),
+            total_scans: 2,
+            steps: vec![],
+            asserts: vec![ScenarioAssert {
+                fb: "Fill_Timer".to_string(),
+                field: Some("Q".to_string()),
+                op: AssertOp::Equal,
+                value: Some(IecValue::Bool(true)),
+                min: None,
+                max: None,
+                sfc_step: None,
+            }],
+        };
+
+        let res = runtime.run_scenario(&scenario);
+        let _ = fs::remove_dir_all(&temp_dir);
+
+        assert!(
+            matches!(res, Err(ScenarioError::AssertionFailed { .. })),
+            "Expected AssertionFailed for top-level scenario assert, got {res:?}"
+        );
         Ok(())
     }
 }
