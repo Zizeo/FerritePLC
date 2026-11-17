@@ -4,7 +4,7 @@ use std::sync::{mpsc, Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use ferrite_core::{IecValue, TagTable};
+use ferrite_core::{IecType, IecValue, TagTable};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -112,19 +112,31 @@ impl MqttTelemetryEngine {
         tags: &TagTable,
         timestamp_ms: u64,
     ) -> IotTelemetryPayload {
+        self.build_full_birth_payload_from_entries(
+            tags.tags()
+                .iter()
+                .map(|tag| (tag.name.as_str(), tag.data_type, tag.current_value())),
+            timestamp_ms,
+        )
+    }
+
+    fn build_full_birth_payload_from_entries<'a>(
+        &mut self,
+        entries: impl Iterator<Item = (&'a str, IecType, &'a IecValue)>,
+        timestamp_ms: u64,
+    ) -> IotTelemetryPayload {
         self.seq = self.seq.saturating_add(1);
         let mut metrics = Vec::new();
 
-        for tag in tags.tags() {
-            let val = tag.current_value().clone();
-            self.last_published.insert(tag.name.clone(), val.clone());
-            let alias = self.get_or_assign_alias(&tag.name);
+        for (name, data_type, val) in entries {
+            self.last_published.insert(name.to_string(), val.clone());
+            let alias = self.get_or_assign_alias(name);
             metrics.push(IotMetric {
-                name: tag.name.clone(),
+                name: name.to_string(),
                 alias: Some(alias),
                 timestamp_ms,
-                datatype: format!("{:?}", tag.data_type),
-                value: val,
+                datatype: format!("{data_type:?}"),
+                value: val.clone(),
             });
         }
 
@@ -141,23 +153,35 @@ impl MqttTelemetryEngine {
         tags: &TagTable,
         timestamp_ms: u64,
     ) -> Option<IotTelemetryPayload> {
+        self.build_cov_payload_from_entries(
+            tags.tags()
+                .iter()
+                .map(|tag| (tag.name.as_str(), tag.data_type, tag.current_value())),
+            timestamp_ms,
+        )
+    }
+
+    fn build_cov_payload_from_entries<'a>(
+        &mut self,
+        entries: impl Iterator<Item = (&'a str, IecType, &'a IecValue)>,
+        timestamp_ms: u64,
+    ) -> Option<IotTelemetryPayload> {
         let mut metrics = Vec::new();
 
-        for tag in tags.tags() {
-            let val = tag.current_value();
-            let changed = match self.last_published.get(&tag.name) {
+        for (name, data_type, val) in entries {
+            let changed = match self.last_published.get(name) {
                 Some(prev) => prev != val,
                 None => true,
             };
 
             if changed {
-                self.last_published.insert(tag.name.clone(), val.clone());
-                let alias = self.get_or_assign_alias(&tag.name);
+                self.last_published.insert(name.to_string(), val.clone());
+                let alias = self.get_or_assign_alias(name);
                 metrics.push(IotMetric {
-                    name: tag.name.clone(),
+                    name: name.to_string(),
                     alias: Some(alias),
                     timestamp_ms,
-                    datatype: format!("{:?}", tag.data_type),
+                    datatype: format!("{data_type:?}"),
                     value: val.clone(),
                 });
             }
@@ -282,13 +306,61 @@ impl MqttClientConfig {
     }
 }
 
+#[derive(Debug, Clone)]
+struct TagSnapshotEntry {
+    name: String,
+    data_type: IecType,
+    value: IecValue,
+}
+
+fn extract_snapshot(tags: &TagTable) -> Vec<TagSnapshotEntry> {
+    tags.tags()
+        .iter()
+        .map(|tag| TagSnapshotEntry {
+            name: tag.name.clone(),
+            data_type: tag.data_type,
+            value: tag.current_value().clone(),
+        })
+        .collect()
+}
+
+fn publish_birth_entries(
+    client: &rumqttc::Client,
+    engine: &mut MqttTelemetryEngine,
+    config: &MqttClientConfig,
+    entries: &[TagSnapshotEntry],
+    timestamp_ms: u64,
+) -> bool {
+    let birth_payload = engine.build_full_birth_payload_from_entries(
+        entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.data_type, &e.value)),
+        timestamp_ms,
+    );
+    let Ok(json) = MqttTelemetryEngine::serialize_json(&birth_payload) else {
+        return false;
+    };
+    let topic = if config.sparkplug_mode {
+        config.topic.sparkplug_dbirth_topic()
+    } else {
+        config.topic.standard_birth_topic()
+    };
+    let _ = client.try_publish(
+        topic,
+        rumqttc::QoS::AtLeastOnce,
+        true,
+        json.into_bytes(),
+    );
+    true
+}
+
 enum ClientCommand {
     Snapshot {
-        tags: TagTable,
+        entries: Vec<TagSnapshotEntry>,
         timestamp_ms: u64,
     },
     PublishBirth {
-        tags: TagTable,
+        entries: Vec<TagSnapshotEntry>,
         timestamp_ms: u64,
     },
     PublishRaw {
@@ -401,12 +473,12 @@ impl MqttTelemetryClient {
         let running_worker = Arc::clone(&running);
         let state_worker = Arc::clone(&connection_state);
         let worker_config = config.clone();
-        let initial_birth_tags = initial_tags.cloned();
+        let initial_birth_entries = initial_tags.map(extract_snapshot);
 
         let worker_handle = thread::spawn(move || {
             let mut engine = MqttTelemetryEngine::new(worker_config.topic.clone());
             let mut birth_sent = false;
-            let mut pending_birth = initial_birth_tags;
+            let mut pending_birth = initial_birth_entries;
 
             while running_worker.load(Ordering::Relaxed) {
                 // If we have an initial birth queued and we are connected, publish retained BIRTH
@@ -417,52 +489,39 @@ impl MqttTelemetryClient {
 
                 if !birth_sent
                     && is_connected
-                    && let Some(ref tags) = pending_birth
+                    && let Some(ref entries) = pending_birth
+                    && publish_birth_entries(&client, &mut engine, &worker_config, entries, 1000)
                 {
-                    let birth_payload = engine.build_full_birth_payload(tags, 1000);
-                    if let Ok(json) = MqttTelemetryEngine::serialize_json(&birth_payload) {
-                        let topic = if worker_config.sparkplug_mode {
-                            worker_config.topic.sparkplug_dbirth_topic()
-                        } else {
-                            worker_config.topic.standard_birth_topic()
-                        };
-                        let _ = client.try_publish(
-                            topic,
-                            rumqttc::QoS::AtLeastOnce,
-                            true,
-                            json.into_bytes(),
-                        );
-                        birth_sent = true;
-                        pending_birth = None;
-                    }
+                    birth_sent = true;
+                    pending_birth = None;
                 }
 
                 match rx.recv_timeout(Duration::from_millis(50)) {
-                    Ok(ClientCommand::Snapshot { tags, timestamp_ms }) => {
+                    Ok(ClientCommand::Snapshot {
+                        entries,
+                        timestamp_ms,
+                    }) => {
                         // Ensure birth payload is published prior to any delta COV
-                        if !birth_sent {
-                            let birth_payload =
-                                engine.build_full_birth_payload(&tags, timestamp_ms);
-                            if let Ok(json) = MqttTelemetryEngine::serialize_json(&birth_payload) {
-                                let topic = if worker_config.sparkplug_mode {
-                                    worker_config.topic.sparkplug_dbirth_topic()
-                                } else {
-                                    worker_config.topic.standard_birth_topic()
-                                };
-                                let _ = client.try_publish(
-                                    topic,
-                                    rumqttc::QoS::AtLeastOnce,
-                                    true,
-                                    json.into_bytes(),
-                                );
-                                birth_sent = true;
-                                pending_birth = None;
-                            }
+                        if !birth_sent
+                            && publish_birth_entries(
+                                &client,
+                                &mut engine,
+                                &worker_config,
+                                &entries,
+                                timestamp_ms,
+                            )
+                        {
+                            birth_sent = true;
+                            pending_birth = None;
                         }
 
                         // Evaluate Report-by-Exception / Change-of-Value
-                        if let Some(cov_payload) = engine.build_cov_payload(&tags, timestamp_ms)
-                            && let Ok(json) = MqttTelemetryEngine::serialize_json(&cov_payload)
+                        if let Some(cov_payload) = engine.build_cov_payload_from_entries(
+                            entries
+                                .iter()
+                                .map(|e| (e.name.as_str(), e.data_type, &e.value)),
+                            timestamp_ms,
+                        ) && let Ok(json) = MqttTelemetryEngine::serialize_json(&cov_payload)
                         {
                             let topic = if worker_config.sparkplug_mode {
                                 worker_config.topic.sparkplug_ddata_topic()
@@ -477,20 +536,17 @@ impl MqttTelemetryClient {
                             );
                         }
                     }
-                    Ok(ClientCommand::PublishBirth { tags, timestamp_ms }) => {
-                        let birth_payload = engine.build_full_birth_payload(&tags, timestamp_ms);
-                        if let Ok(json) = MqttTelemetryEngine::serialize_json(&birth_payload) {
-                            let topic = if worker_config.sparkplug_mode {
-                                worker_config.topic.sparkplug_dbirth_topic()
-                            } else {
-                                worker_config.topic.standard_birth_topic()
-                            };
-                            let _ = client.try_publish(
-                                topic,
-                                rumqttc::QoS::AtLeastOnce,
-                                true,
-                                json.into_bytes(),
-                            );
+                    Ok(ClientCommand::PublishBirth {
+                        entries,
+                        timestamp_ms,
+                    }) => {
+                        if publish_birth_entries(
+                            &client,
+                            &mut engine,
+                            &worker_config,
+                            &entries,
+                            timestamp_ms,
+                        ) {
                             birth_sent = true;
                             pending_birth = None;
                         }
@@ -543,7 +599,7 @@ impl MqttTelemetryClient {
         }
         self.tx
             .try_send(ClientCommand::Snapshot {
-                tags: tags.clone(),
+                entries: extract_snapshot(tags),
                 timestamp_ms,
             })
             .map_err(|e| match e {
@@ -565,7 +621,7 @@ impl MqttTelemetryClient {
         }
         self.tx
             .try_send(ClientCommand::PublishBirth {
-                tags: tags.clone(),
+                entries: extract_snapshot(tags),
                 timestamp_ms,
             })
             .map_err(|e| match e {

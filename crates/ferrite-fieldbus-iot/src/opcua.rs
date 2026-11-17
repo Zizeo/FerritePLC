@@ -614,6 +614,13 @@ impl OpcUaServer {
         address_space: Arc<RwLock<OpcUaAddressSpace>>,
         write_sink: Option<Arc<dyn OpcUaWriteSink>>,
     ) -> Result<Self, OpcUaServerError> {
+        if !config.security_policy_none {
+            return Err(OpcUaServerError::Build(
+                "security_policy_none is disabled and no encrypted OPC UA endpoints are configured"
+                    .to_string(),
+            ));
+        }
+
         let running = Arc::new(AtomicBool::new(true));
         let bind_addr = format!("{}:{}", config.host, config.port);
         let (init_tx, init_rx) = mpsc::channel();
@@ -653,7 +660,11 @@ impl OpcUaServer {
                     )
                     .discovery_urls(vec![server_cfg.endpoint_path.clone()]);
             } else {
-                builder = builder.discovery_urls(vec![server_cfg.endpoint_path.clone()]);
+                let _ = init_tx.send(Err(OpcUaServerError::Build(
+                    "security_policy_none is disabled and no encrypted OPC UA endpoints are configured"
+                        .to_string(),
+                )));
+                return;
             }
 
             let node_mgr_builder = FerriteNodeManagerBuilder {

@@ -461,4 +461,12 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_opcua_server_rejects_security_none_false_without_endpoints() {
+        let addr_space = std::sync::Arc::new(std::sync::RwLock::new(OpcUaAddressSpace::new()));
+        let config = OpcUaServerConfig::new("127.0.0.1", 0).with_security_policy_none(false);
+        let res = OpcUaServer::start(config, addr_space, None);
+        assert!(matches!(res, Err(OpcUaServerError::Build(_))));
+    }
 }

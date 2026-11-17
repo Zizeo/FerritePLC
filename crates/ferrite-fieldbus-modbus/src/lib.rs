@@ -111,7 +111,7 @@ impl MbapHeader {
             return Err(ModbusError::InvalidProtocolId(protocol_id));
         }
         let length = u16::from_be_bytes([buf[4], buf[5]]);
-        if !(2..=256).contains(&length) {
+        if !(2..=254).contains(&length) {
             return Err(ModbusError::InvalidDataLength(length as usize));
         }
         let unit_id = buf[6];
@@ -804,10 +804,40 @@ pub struct ModbusServerTelemetry {
     pub is_running: bool,
 }
 
+const MAX_OUTBOUND_BUF: usize = 64 * 1024;
+
 struct ConnectedClient {
     stream: TcpStream,
     buf: Vec<u8>,
+    out_buf: Vec<u8>,
     last_active: Instant,
+}
+
+fn flush_outbound<W: Write>(writer: &mut W, out_buf: &mut Vec<u8>) -> std::io::Result<()> {
+    let mut written = 0;
+    let res = loop {
+        if written >= out_buf.len() {
+            break Ok(());
+        }
+        match writer.write(&out_buf[written..]) {
+            Ok(0) => {
+                break Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ));
+            }
+            Ok(n) => {
+                written += n;
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break Ok(()),
+            Err(e) => break Err(e),
+        }
+    };
+    if written > 0 {
+        out_buf.drain(..written);
+    }
+    res
 }
 
 /// Dedicated, deterministic Modbus TCP Server running in a background worker thread.
@@ -864,12 +894,12 @@ impl ModbusTcpServer {
                 // Non-blocking accept of new connections
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        if clients.len() < MAX_CLIENTS {
-                            let _ = stream.set_nonblocking(true);
+                        if clients.len() < MAX_CLIENTS && stream.set_nonblocking(true).is_ok() {
                             let _ = stream.set_nodelay(true);
                             clients.push(ConnectedClient {
                                 stream,
                                 buf: Vec::with_capacity(512),
+                                out_buf: Vec::new(),
                                 last_active: Instant::now(),
                             });
                             act_cnt.fetch_add(1, Ordering::Relaxed);
@@ -881,6 +911,13 @@ impl ModbusTcpServer {
 
                 let mut to_remove = Vec::new();
                 for (idx, client) in clients.iter_mut().enumerate() {
+                    if !client.out_buf.is_empty()
+                        && flush_outbound(&mut client.stream, &mut client.out_buf).is_err()
+                    {
+                        to_remove.push(idx);
+                        continue;
+                    }
+
                     match client.stream.read(&mut scratch) {
                         Ok(0) => {
                             // Client disconnected
@@ -977,14 +1014,15 @@ impl ModbusTcpServer {
                                 resp_header.write_bytes(&mut out_frame);
                                 out_frame.extend_from_slice(&resp_pdu);
 
-                                if client.stream.write_all(&out_frame).is_err()
-                                    || client.stream.flush().is_err()
+                                client.buf.drain(..frame_len);
+                                client.out_buf.extend_from_slice(&out_frame);
+                                if client.out_buf.len() > MAX_OUTBOUND_BUF
+                                    || flush_outbound(&mut client.stream, &mut client.out_buf)
+                                        .is_err()
                                 {
                                     to_remove.push(idx);
                                     break;
                                 }
-
-                                client.buf.drain(..frame_len);
                             }
                             Err(_) => {
                                 to_remove.push(idx);
@@ -1184,6 +1222,15 @@ mod tests {
         assert!(matches!(
             MbapHeader::parse(&huge_len),
             Err(ModbusError::InvalidDataLength(257))
+        ));
+    }
+
+    #[test]
+    fn test_mbap_header_rejects_length_over_254() {
+        let over_254 = [0, 1, 0, 0, 0, 255, 1]; // length = 255 -> ADU 261 > 260
+        assert!(matches!(
+            MbapHeader::parse(&over_254),
+            Err(ModbusError::InvalidDataLength(255))
         ));
     }
 
@@ -1591,6 +1638,59 @@ mod tests {
         assert_eq!(server.telemetry().active_clients, 0);
 
         server.stop();
+        Ok(())
+    }
+
+    #[test]
+    fn test_modbus_outbound_wouldblock_partial_write_buffering()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct PartialWouldBlockWriter {
+            written: Vec<u8>,
+            calls: usize,
+        }
+
+        impl Write for PartialWouldBlockWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.calls += 1;
+                match self.calls {
+                    // First call writes only 3 bytes
+                    1 => {
+                        let n = buf.len().min(3);
+                        self.written.extend_from_slice(&buf[..n]);
+                        Ok(n)
+                    }
+                    // Second call simulates socket send buffer full
+                    2 => Err(std::io::Error::from(std::io::ErrorKind::WouldBlock)),
+                    // Subsequent calls drain remaining bytes
+                    _ => {
+                        self.written.extend_from_slice(buf);
+                        Ok(buf.len())
+                    }
+                }
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut writer = PartialWouldBlockWriter {
+            written: Vec::new(),
+            calls: 0,
+        };
+        let frame = vec![0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x01, 0x03, 0x02, 0x12, 0x34];
+        let mut out_buf = frame.clone();
+
+        // First flush: writes 3 bytes then hits WouldBlock without erroring
+        flush_outbound(&mut writer, &mut out_buf)?;
+        assert_eq!(writer.written, &frame[..3]);
+        assert_eq!(out_buf, &frame[3..]);
+
+        // Second flush on next tick: drains the remaining bytes cleanly
+        flush_outbound(&mut writer, &mut out_buf)?;
+        assert_eq!(writer.written, frame);
+        assert!(out_buf.is_empty());
+
         Ok(())
     }
 }
