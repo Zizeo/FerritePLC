@@ -509,8 +509,9 @@ impl IecValue {
         if let Some(ms) = parse_iec_time_literal(trimmed) {
             return Ok(Self::Time(ms));
         }
-        if (trimmed.starts_with('\'') && trimmed.ends_with('\''))
-            || (trimmed.starts_with('"') && trimmed.ends_with('"'))
+        if trimmed.len() >= 2
+            && ((trimmed.starts_with('\'') && trimmed.ends_with('\''))
+                || (trimmed.starts_with('"') && trimmed.ends_with('"')))
         {
             return Ok(Self::String(trimmed[1..trimmed.len() - 1].to_string()));
         }
@@ -1222,5 +1223,11 @@ mod tests {
         assert_eq!(IecValue::Int(42).partial_cmp(&IecValue::Dint(42)), Some(std::cmp::Ordering::Equal));
         assert!(IecValue::Real(1.5) < IecValue::Lreal(2.5));
         assert_eq!(IecValue::String("a".to_string()).partial_cmp(&IecValue::Int(1)), None);
+    }
+
+    #[test]
+    fn test_parse_literal_single_quote_returns_err() {
+        assert!(IecValue::parse_literal("'", None).is_err());
+        assert!(IecValue::parse_literal("\"", None).is_err());
     }
 }

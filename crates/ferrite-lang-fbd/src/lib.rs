@@ -545,6 +545,24 @@ impl FbdProgram {
                 .map(|d| d.output_pins.clone())
                 .unwrap_or_default();
 
+            let mut custom_slots = HashMap::with_capacity(output_pins.len());
+            for out_pin in &output_pins {
+                custom_slots.insert(out_pin.clone(), IecValue::Bool(false));
+            }
+
+            let mut composite_env = HashMap::new();
+            if compiled_st_stmts.is_some() {
+                composite_env.reserve(compiled_inputs.len() + output_pins.len());
+                for (pin_name, _) in &compiled_inputs {
+                    composite_env.insert(pin_name.clone(), IecValue::Bool(false));
+                }
+                for out_pin in &output_pins {
+                    if !composite_env.keys().any(|k| k.eq_ignore_ascii_case(out_pin)) {
+                        composite_env.insert(out_pin.clone(), IecValue::Bool(false));
+                    }
+                }
+            }
+
             compiled_blocks.push(CompiledFbdBlock {
                 kind: blk.kind.clone(),
                 fb_id,
@@ -560,8 +578,8 @@ impl FbdProgram {
                 slot_et: IecValue::Time(0),
                 slot_cv: IecValue::Int(0),
                 slot_err: IecValue::Real(0.0),
-                custom_slots: HashMap::new(),
-                composite_env: HashMap::new(),
+                custom_slots,
+                composite_env,
             });
         }
 
@@ -820,18 +838,27 @@ impl ExecutablePou for CompiledFbdPou {
                 }
                 FbdBlockKind::Composite { .. } => {
                     if let Some(ref st_stmts) = current_block.compiled_st_stmts {
-                        current_block.composite_env.clear();
+                        for v in current_block.composite_env.values_mut() {
+                            *v = IecValue::Bool(false);
+                        }
                         let in_len = current_block.inputs.len();
                         for inp_idx in 0..in_len {
                             let (ref pin_name, ref src) = current_block.inputs[inp_idx];
                             let val = Self::read_input(prev_blocks, src, ctx)?;
-                            current_block.composite_env.insert(pin_name.clone(), val);
-                        }
-                        for out_pin in &current_block.output_pins {
-                            if !current_block.composite_env.contains_key(out_pin) {
-                                current_block
-                                    .composite_env
-                                    .insert(out_pin.clone(), IecValue::Bool(false));
+                            if let Some(slot) = current_block.composite_env.get_mut(pin_name) {
+                                *slot = val;
+                            } else {
+                                let mut found = false;
+                                for (k, slot) in current_block.composite_env.iter_mut() {
+                                    if k.eq_ignore_ascii_case(pin_name) {
+                                        *slot = val.clone();
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                                if !found {
+                                    current_block.composite_env.insert(pin_name.clone(), val);
+                                }
                             }
                         }
                         for stmt in st_stmts {
@@ -840,13 +867,13 @@ impl ExecutablePou for CompiledFbdPou {
                         let mut primary_set = false;
                         let out_count = current_block.output_pins.len();
                         for out_pin in &current_block.output_pins {
-                            let mut out_val = None;
-                            for (k, v) in &current_block.composite_env {
-                                if k.eq_ignore_ascii_case(out_pin) {
-                                    out_val = Some(v.clone());
-                                    break;
-                                }
-                            }
+                            let out_val = current_block.composite_env.get(out_pin).or_else(|| {
+                                current_block
+                                    .composite_env
+                                    .iter()
+                                    .find(|(k, _)| k.eq_ignore_ascii_case(out_pin))
+                                    .map(|(_, v)| v)
+                            });
                             if let Some(v) = out_val {
                                 if let Some(slot) = current_block.custom_slots.get_mut(out_pin) {
                                     *slot = v.clone();

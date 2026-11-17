@@ -892,33 +892,6 @@ pub fn all_user_functions() -> Vec<UserFunction> {
     Vec::new()
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct UserFunctionRegistry {
-    functions: HashMap<String, UserFunction>,
-}
-
-impl UserFunctionRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn register(&mut self, func: UserFunction) {
-        self.functions.insert(func.name.to_ascii_uppercase(), func);
-    }
-
-    pub fn get(&self, name: &str) -> Option<&UserFunction> {
-        self.functions.get(&name.to_ascii_uppercase())
-    }
-
-    pub fn contains(&self, name: &str) -> bool {
-        self.functions.contains_key(&name.to_ascii_uppercase())
-    }
-
-    pub fn clear(&mut self) {
-        self.functions.clear();
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum IrExpr {
     Literal(IecValue),
@@ -966,9 +939,12 @@ impl IrExpr {
                         .into()),
                     },
                     IrUnaryOp::Neg => match val {
+                        IecValue::Sint(s) => Ok(IecValue::Sint(s.wrapping_neg())),
                         IecValue::Int(i) => Ok(IecValue::Int(i.wrapping_neg())),
                         IecValue::Dint(d) => Ok(IecValue::Dint(d.wrapping_neg())),
+                        IecValue::Lint(l) => Ok(IecValue::Lint(l.wrapping_neg())),
                         IecValue::Real(r) => Ok(IecValue::Real(-r)),
+                        IecValue::Lreal(lr) => Ok(IecValue::Lreal(-lr)),
                         other => Err(CoreError::TypeMismatch {
                             expected: IecType::Int,
                             actual: other.iec_type(),
@@ -1931,12 +1907,53 @@ fn eval_math_function(
     }
 }
 
+fn cmp_ord<T: PartialOrd>(op: IrBinaryOp, a: T, b: T) -> bool {
+    match op {
+        IrBinaryOp::Lt => a < b,
+        IrBinaryOp::Le => a <= b,
+        IrBinaryOp::Gt => a > b,
+        IrBinaryOp::Ge => a >= b,
+        _ => false,
+    }
+}
+
 pub fn eval_binary_op(
     op: IrBinaryOp,
     lv: &IecValue,
     rv: &IecValue,
     pou_name: &str,
 ) -> Result<IecValue, RuntimeError> {
+    macro_rules! eval_wrapping_int {
+        ($a:expr, $b:expr) => {{
+            let a = $a;
+            let b = $b;
+            match op {
+                IrBinaryOp::Add => Ok(a.wrapping_add(b)),
+                IrBinaryOp::Sub => Ok(a.wrapping_sub(b)),
+                IrBinaryOp::Mul => Ok(a.wrapping_mul(b)),
+                IrBinaryOp::Div => {
+                    if b == 0 {
+                        Err(RuntimeError::DivisionByZero {
+                            pou: pou_name.to_string(),
+                        })
+                    } else {
+                        Ok(a.wrapping_div(b))
+                    }
+                }
+                IrBinaryOp::Mod => {
+                    if b == 0 {
+                        Err(RuntimeError::DivisionByZero {
+                            pou: pou_name.to_string(),
+                        })
+                    } else {
+                        Ok(a.wrapping_rem(b))
+                    }
+                }
+                _ => Ok(0),
+            }?
+        }};
+    }
+
     match op {
         IrBinaryOp::And => match (lv, rv) {
             (IecValue::Bool(a), IecValue::Bool(b)) => Ok(IecValue::Bool(*a && *b)),
@@ -1951,9 +1968,29 @@ pub fn eval_binary_op(
             _ => Ok(IecValue::Dint(lv.as_dint()? ^ rv.as_dint()?)),
         },
         IrBinaryOp::Eq => {
-            if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
+            if matches!(lv, IecValue::Lreal(_)) || matches!(rv, IecValue::Lreal(_)) {
+                let diff = (lv.as_lreal()? - rv.as_lreal()?).abs();
+                let tol = if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
+                    1e-5
+                } else {
+                    1e-12
+                };
+                Ok(IecValue::Bool(diff < tol))
+            } else if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
                 let diff = (lv.as_real()? - rv.as_real()?).abs();
                 Ok(IecValue::Bool(diff < 1e-5))
+            } else if matches!(lv, IecValue::Time(_)) || matches!(rv, IecValue::Time(_)) {
+                Ok(IecValue::Bool(lv.as_time_ms()? == rv.as_time_ms()?))
+            } else if matches!(lv, IecValue::Ulint(_) | IecValue::Lword(_))
+                || matches!(rv, IecValue::Ulint(_) | IecValue::Lword(_))
+            {
+                Ok(IecValue::Bool(lv.as_ulint()? == rv.as_ulint()?))
+            } else if matches!(lv, IecValue::Lint(_)) || matches!(rv, IecValue::Lint(_)) {
+                Ok(IecValue::Bool(lv.as_lint()? == rv.as_lint()?))
+            } else if matches!(lv, IecValue::Udint(_) | IecValue::Dword(_))
+                || matches!(rv, IecValue::Udint(_) | IecValue::Dword(_))
+            {
+                Ok(IecValue::Bool(lv.as_udint()? == rv.as_udint()?))
             } else if lv.iec_type().is_numeric() && rv.iec_type().is_numeric() {
                 Ok(IecValue::Bool(lv.as_dint()? == rv.as_dint()?))
             } else {
@@ -1965,43 +2002,55 @@ pub fn eval_binary_op(
             Ok(IecValue::Bool(!eq))
         }
         IrBinaryOp::Lt | IrBinaryOp::Le | IrBinaryOp::Gt | IrBinaryOp::Ge => {
-            if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
-                let a = lv.as_real()?;
-                let b = rv.as_real()?;
-                let res = match op {
-                    IrBinaryOp::Lt => a < b,
-                    IrBinaryOp::Le => a <= b,
-                    IrBinaryOp::Gt => a > b,
-                    IrBinaryOp::Ge => a >= b,
-                    _ => false,
-                };
-                Ok(IecValue::Bool(res))
-            } else if matches!(lv, IecValue::Time(_)) && matches!(rv, IecValue::Time(_)) {
-                let a = lv.as_time_ms()?;
-                let b = rv.as_time_ms()?;
-                let res = match op {
-                    IrBinaryOp::Lt => a < b,
-                    IrBinaryOp::Le => a <= b,
-                    IrBinaryOp::Gt => a > b,
-                    IrBinaryOp::Ge => a >= b,
-                    _ => false,
-                };
-                Ok(IecValue::Bool(res))
+            let res = if matches!(lv, IecValue::Lreal(_)) || matches!(rv, IecValue::Lreal(_)) {
+                cmp_ord(op, lv.as_lreal()?, rv.as_lreal()?)
+            } else if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
+                cmp_ord(op, lv.as_real()?, rv.as_real()?)
+            } else if matches!(lv, IecValue::Time(_)) || matches!(rv, IecValue::Time(_)) {
+                cmp_ord(op, lv.as_time_ms()?, rv.as_time_ms()?)
+            } else if matches!(lv, IecValue::Ulint(_) | IecValue::Lword(_))
+                || matches!(rv, IecValue::Ulint(_) | IecValue::Lword(_))
+            {
+                cmp_ord(op, lv.as_ulint()?, rv.as_ulint()?)
+            } else if matches!(lv, IecValue::Lint(_)) || matches!(rv, IecValue::Lint(_)) {
+                cmp_ord(op, lv.as_lint()?, rv.as_lint()?)
+            } else if matches!(lv, IecValue::Udint(_) | IecValue::Dword(_))
+                || matches!(rv, IecValue::Udint(_) | IecValue::Dword(_))
+            {
+                cmp_ord(op, lv.as_udint()?, rv.as_udint()?)
             } else {
-                let a = lv.as_dint()?;
-                let b = rv.as_dint()?;
-                let res = match op {
-                    IrBinaryOp::Lt => a < b,
-                    IrBinaryOp::Le => a <= b,
-                    IrBinaryOp::Gt => a > b,
-                    IrBinaryOp::Ge => a >= b,
-                    _ => false,
-                };
-                Ok(IecValue::Bool(res))
-            }
+                cmp_ord(op, lv.as_dint()?, rv.as_dint()?)
+            };
+            Ok(IecValue::Bool(res))
         }
         IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul | IrBinaryOp::Div | IrBinaryOp::Mod => {
-            if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
+            if matches!(lv, IecValue::Lreal(_)) || matches!(rv, IecValue::Lreal(_)) {
+                let a = lv.as_lreal()?;
+                let b = rv.as_lreal()?;
+                let res = match op {
+                    IrBinaryOp::Add => a + b,
+                    IrBinaryOp::Sub => a - b,
+                    IrBinaryOp::Mul => a * b,
+                    IrBinaryOp::Div => {
+                        if b.abs() < f64::EPSILON {
+                            return Err(RuntimeError::DivisionByZero {
+                                pou: pou_name.to_string(),
+                            });
+                        }
+                        a / b
+                    }
+                    IrBinaryOp::Mod => {
+                        if b.abs() < f64::EPSILON {
+                            return Err(RuntimeError::DivisionByZero {
+                                pou: pou_name.to_string(),
+                            });
+                        }
+                        a % b
+                    }
+                    _ => 0.0,
+                };
+                Ok(IecValue::Lreal(res))
+            } else if matches!(lv, IecValue::Real(_)) || matches!(rv, IecValue::Real(_)) {
                 let a = lv.as_real()?;
                 let b = rv.as_real()?;
                 let res = match op {
@@ -2027,20 +2076,20 @@ pub fn eval_binary_op(
                     _ => 0.0,
                 };
                 Ok(IecValue::Real(res))
-            } else if matches!(lv, IecValue::Dint(_)) || matches!(rv, IecValue::Dint(_)) {
-                let a = lv.as_dint()?;
-                let b = rv.as_dint()?;
+            } else if matches!(lv, IecValue::Time(_)) || matches!(rv, IecValue::Time(_)) {
+                let a = lv.as_time_ms()?;
+                let b = rv.as_time_ms()?;
                 let res = match op {
-                    IrBinaryOp::Add => a.wrapping_add(b),
-                    IrBinaryOp::Sub => a.wrapping_sub(b),
-                    IrBinaryOp::Mul => a.wrapping_mul(b),
+                    IrBinaryOp::Add => a.saturating_add(b),
+                    IrBinaryOp::Sub => a.saturating_sub(b),
+                    IrBinaryOp::Mul => a.saturating_mul(b),
                     IrBinaryOp::Div => {
                         if b == 0 {
                             return Err(RuntimeError::DivisionByZero {
                                 pou: pou_name.to_string(),
                             });
                         }
-                        a.wrapping_div(b)
+                        a / b
                     }
                     IrBinaryOp::Mod => {
                         if b == 0 {
@@ -2048,36 +2097,37 @@ pub fn eval_binary_op(
                                 pou: pou_name.to_string(),
                             });
                         }
-                        a.wrapping_rem(b)
+                        a % b
                     }
                     _ => 0,
                 };
+                Ok(IecValue::Time(res))
+            } else if matches!(lv, IecValue::Ulint(_) | IecValue::Lword(_))
+                || matches!(rv, IecValue::Ulint(_) | IecValue::Lword(_))
+            {
+                let res = eval_wrapping_int!(lv.as_ulint()?, rv.as_ulint()?);
+                if matches!(lv, IecValue::Ulint(_)) || matches!(rv, IecValue::Ulint(_)) {
+                    Ok(IecValue::Ulint(res))
+                } else {
+                    Ok(IecValue::Lword(res))
+                }
+            } else if matches!(lv, IecValue::Lint(_)) || matches!(rv, IecValue::Lint(_)) {
+                let res = eval_wrapping_int!(lv.as_lint()?, rv.as_lint()?);
+                Ok(IecValue::Lint(res))
+            } else if matches!(lv, IecValue::Udint(_) | IecValue::Dword(_))
+                || matches!(rv, IecValue::Udint(_) | IecValue::Dword(_))
+            {
+                let res = eval_wrapping_int!(lv.as_udint()?, rv.as_udint()?);
+                if matches!(lv, IecValue::Udint(_)) || matches!(rv, IecValue::Udint(_)) {
+                    Ok(IecValue::Udint(res))
+                } else {
+                    Ok(IecValue::Dword(res))
+                }
+            } else if matches!(lv, IecValue::Dint(_)) || matches!(rv, IecValue::Dint(_)) {
+                let res = eval_wrapping_int!(lv.as_dint()?, rv.as_dint()?);
                 Ok(IecValue::Dint(res))
             } else {
-                let a = lv.as_int()?;
-                let b = rv.as_int()?;
-                let res = match op {
-                    IrBinaryOp::Add => a.wrapping_add(b),
-                    IrBinaryOp::Sub => a.wrapping_sub(b),
-                    IrBinaryOp::Mul => a.wrapping_mul(b),
-                    IrBinaryOp::Div => {
-                        if b == 0 {
-                            return Err(RuntimeError::DivisionByZero {
-                                pou: pou_name.to_string(),
-                            });
-                        }
-                        a.wrapping_div(b)
-                    }
-                    IrBinaryOp::Mod => {
-                        if b == 0 {
-                            return Err(RuntimeError::DivisionByZero {
-                                pou: pou_name.to_string(),
-                            });
-                        }
-                        a.wrapping_rem(b)
-                    }
-                    _ => 0,
-                };
+                let res = eval_wrapping_int!(lv.as_int()?, rv.as_int()?);
                 Ok(IecValue::Int(res))
             }
         }
@@ -2174,16 +2224,15 @@ impl IrStmt {
         match self {
             Self::Assign { target, expr } => {
                 let val = expr.evaluate_with_env(ctx, env, pou_name)?;
-                let mut matched_key = None;
-                for k in env.keys() {
-                    if k.eq_ignore_ascii_case(target) {
-                        matched_key = Some(k.clone());
-                        break;
-                    }
-                }
-                if let Some(k) = matched_key {
-                    env.insert(k, val);
+                if let Some(slot) = env.get_mut(target) {
+                    *slot = val;
                     return Ok(StmtControl::None);
+                }
+                for (k, v) in env.iter_mut() {
+                    if k.eq_ignore_ascii_case(target) {
+                        *v = val;
+                        return Ok(StmtControl::None);
+                    }
                 }
                 if ctx.tags.tag_id(target).is_some()
                     || target.starts_with('%')
@@ -3530,5 +3579,80 @@ mod tests {
         assert_eq!(inferred_named, IecType::Int);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_eval_binary_op_lreal_lint_ulint_and_time_precision() {
+        assert_eq!(
+            eval_binary_op(IrBinaryOp::Lt, &IecValue::Lreal(1.2), &IecValue::Lreal(1.4), "p"),
+            Ok(IecValue::Bool(true))
+        );
+        assert_eq!(
+            eval_binary_op(
+                IrBinaryOp::Add,
+                &IecValue::Lreal(1.5),
+                &IecValue::Lreal(2.25),
+                "p"
+            ),
+            Ok(IecValue::Lreal(3.75))
+        );
+        assert_eq!(
+            eval_binary_op(
+                IrBinaryOp::Eq,
+                &IecValue::Lreal(1.2),
+                &IecValue::Lreal(1.4),
+                "p"
+            ),
+            Ok(IecValue::Bool(false))
+        );
+        assert_eq!(
+            eval_binary_op(
+                IrBinaryOp::Ne,
+                &IecValue::Lreal(1.2),
+                &IecValue::Lreal(1.4),
+                "p"
+            ),
+            Ok(IecValue::Bool(true))
+        );
+        assert_eq!(
+            eval_binary_op(
+                IrBinaryOp::Add,
+                &IecValue::Lint(5_000_000_000),
+                &IecValue::Lint(7),
+                "p"
+            ),
+            Ok(IecValue::Lint(5_000_000_007))
+        );
+        let big_u = (i64::MAX as u64) + 100;
+        assert_eq!(
+            eval_binary_op(IrBinaryOp::Add, &IecValue::Ulint(big_u), &IecValue::Ulint(5), "p"),
+            Ok(IecValue::Ulint(big_u + 5))
+        );
+        assert_eq!(
+            eval_binary_op(
+                IrBinaryOp::Eq,
+                &IecValue::Ulint(big_u),
+                &IecValue::Ulint(big_u + 1),
+                "p"
+            ),
+            Ok(IecValue::Bool(false))
+        );
+        assert_eq!(
+            eval_binary_op(
+                IrBinaryOp::Lt,
+                &IecValue::Ulint(big_u),
+                &IecValue::Ulint(big_u + 1),
+                "p"
+            ),
+            Ok(IecValue::Bool(true))
+        );
+        assert_eq!(
+            eval_binary_op(IrBinaryOp::Add, &IecValue::Time(40_000), &IecValue::Time(5_000), "p"),
+            Ok(IecValue::Time(45_000))
+        );
+        assert_eq!(
+            eval_binary_op(IrBinaryOp::Sub, &IecValue::Time(40_000), &IecValue::Time(5_000), "p"),
+            Ok(IecValue::Time(35_000))
+        );
     }
 }

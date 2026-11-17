@@ -48,6 +48,164 @@ pub enum StandardFbKind {
     ScaleLin,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FbPin {
+    En,
+    In,
+    R,
+    Reset,
+    Q,
+    Q1,
+    Qu,
+    Qd,
+    Sp,
+    Pv,
+    Err,
+    Kp,
+    Gain,
+    Ti,
+    Td,
+    OutMin,
+    OutMax,
+    Out,
+    Cv,
+    Pt,
+    Et,
+    Cu,
+    Cd,
+    Ld,
+    Clk,
+    S,
+    S1,
+    R1,
+    Enable,
+    TimeLow,
+    TimeHigh,
+    High,
+    Low,
+    Ascend,
+    Descend,
+    InMin,
+    InMax,
+}
+
+impl FbPin {
+    fn parse(pin: &str) -> Option<Self> {
+        match pin.len() {
+            1 => match pin.as_bytes()[0].to_ascii_uppercase() {
+                b'R' => Some(Self::R),
+                b'Q' => Some(Self::Q),
+                b'S' => Some(Self::S),
+                _ => None,
+            },
+            2 => {
+                if pin.eq_ignore_ascii_case("EN") {
+                    Some(Self::En)
+                } else if pin.eq_ignore_ascii_case("IN") {
+                    Some(Self::In)
+                } else if pin.eq_ignore_ascii_case("SP") {
+                    Some(Self::Sp)
+                } else if pin.eq_ignore_ascii_case("PV") {
+                    Some(Self::Pv)
+                } else if pin.eq_ignore_ascii_case("KP") {
+                    Some(Self::Kp)
+                } else if pin.eq_ignore_ascii_case("TI") {
+                    Some(Self::Ti)
+                } else if pin.eq_ignore_ascii_case("TD") {
+                    Some(Self::Td)
+                } else if pin.eq_ignore_ascii_case("CV") {
+                    Some(Self::Cv)
+                } else if pin.eq_ignore_ascii_case("PT") {
+                    Some(Self::Pt)
+                } else if pin.eq_ignore_ascii_case("ET") {
+                    Some(Self::Et)
+                } else if pin.eq_ignore_ascii_case("CU") {
+                    Some(Self::Cu)
+                } else if pin.eq_ignore_ascii_case("CD") {
+                    Some(Self::Cd)
+                } else if pin.eq_ignore_ascii_case("LD") {
+                    Some(Self::Ld)
+                } else if pin.eq_ignore_ascii_case("QU") {
+                    Some(Self::Qu)
+                } else if pin.eq_ignore_ascii_case("QD") {
+                    Some(Self::Qd)
+                } else if pin.eq_ignore_ascii_case("S1") {
+                    Some(Self::S1)
+                } else if pin.eq_ignore_ascii_case("Q1") {
+                    Some(Self::Q1)
+                } else if pin.eq_ignore_ascii_case("R1") {
+                    Some(Self::R1)
+                } else {
+                    None
+                }
+            }
+            3 => {
+                if pin.eq_ignore_ascii_case("ERR") {
+                    Some(Self::Err)
+                } else if pin.eq_ignore_ascii_case("OUT") {
+                    Some(Self::Out)
+                } else if pin.eq_ignore_ascii_case("CLK") {
+                    Some(Self::Clk)
+                } else if pin.eq_ignore_ascii_case("LOW") {
+                    Some(Self::Low)
+                } else {
+                    None
+                }
+            }
+            4 => {
+                if pin.eq_ignore_ascii_case("GAIN") {
+                    Some(Self::Gain)
+                } else if pin.eq_ignore_ascii_case("HIGH") {
+                    Some(Self::High)
+                } else {
+                    None
+                }
+            }
+            5 => {
+                if pin.eq_ignore_ascii_case("RESET") {
+                    Some(Self::Reset)
+                } else {
+                    None
+                }
+            }
+            6 => {
+                if pin.eq_ignore_ascii_case("ENABLE") {
+                    Some(Self::Enable)
+                } else if pin.eq_ignore_ascii_case("IN_MIN") {
+                    Some(Self::InMin)
+                } else if pin.eq_ignore_ascii_case("IN_MAX") {
+                    Some(Self::InMax)
+                } else if pin.eq_ignore_ascii_case("ASCEND") {
+                    Some(Self::Ascend)
+                } else {
+                    None
+                }
+            }
+            7 => {
+                if pin.eq_ignore_ascii_case("OUT_MIN") {
+                    Some(Self::OutMin)
+                } else if pin.eq_ignore_ascii_case("OUT_MAX") {
+                    Some(Self::OutMax)
+                } else if pin.eq_ignore_ascii_case("TIMELOW") {
+                    Some(Self::TimeLow)
+                } else if pin.eq_ignore_ascii_case("DESCEND") {
+                    Some(Self::Descend)
+                } else {
+                    None
+                }
+            }
+            8 => {
+                if pin.eq_ignore_ascii_case("TIMEHIGH") {
+                    Some(Self::TimeHigh)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
 impl StandardFbKind {
     pub const ALL: [Self; 19] = [
         Self::Ton,
@@ -136,37 +294,61 @@ impl StandardFbKind {
     }
 
     pub fn pin_type(self, pin: &str) -> Option<IecType> {
-        let p = pin.to_ascii_uppercase();
+        let p = FbPin::parse(pin)?;
         if self.is_corrector() {
-            return match p.as_str() {
-                "EN" | "IN" | "R" | "RESET" | "Q" => Some(IecType::Bool),
-                "SP" | "PV" | "ERR" | "KP" | "GAIN" | "TI" | "TD" | "OUT_MIN" | "OUT_MAX"
-                | "OUT" | "CV" => Some(IecType::Real),
+            return match p {
+                FbPin::En | FbPin::In | FbPin::R | FbPin::Reset | FbPin::Q => Some(IecType::Bool),
+                FbPin::Sp
+                | FbPin::Pv
+                | FbPin::Err
+                | FbPin::Kp
+                | FbPin::Gain
+                | FbPin::Ti
+                | FbPin::Td
+                | FbPin::OutMin
+                | FbPin::OutMax
+                | FbPin::Out
+                | FbPin::Cv => Some(IecType::Real),
                 _ => None,
             };
         }
-        match (self, p.as_str()) {
-            (Self::Ton | Self::Tof | Self::Tp, "IN" | "Q") => Some(IecType::Bool),
-            (Self::Ton | Self::Tof | Self::Tp, "PT" | "ET") => Some(IecType::Time),
-            (Self::Ctu, "CU" | "R" | "Q") => Some(IecType::Bool),
-            (Self::Ctu, "PV" | "CV") => Some(IecType::Int),
-            (Self::Ctd, "CD" | "LD" | "Q") => Some(IecType::Bool),
-            (Self::Ctd, "PV" | "CV") => Some(IecType::Int),
-            (Self::Ctud, "CU" | "CD" | "R" | "LD" | "QU" | "QD" | "Q") => Some(IecType::Bool),
-            (Self::Ctud, "PV" | "CV") => Some(IecType::Int),
-            (Self::RTrig | Self::FTrig, "CLK" | "IN" | "Q") => Some(IecType::Bool),
-            (Self::Sr, "S1" | "S" | "R" | "Q1" | "Q") => Some(IecType::Bool),
-            (Self::Rs, "S" | "R1" | "R" | "Q1" | "Q") => Some(IecType::Bool),
-            (Self::Blink, "ENABLE" | "IN" | "OUT" | "Q") => Some(IecType::Bool),
-            (Self::Blink, "TIMELOW" | "TIMEHIGH" | "ET") => Some(IecType::Time),
-            (Self::Hysteresis, "IN" | "HIGH" | "LOW") => Some(IecType::Real),
-            (Self::Hysteresis, "OUT" | "Q") => Some(IecType::Bool),
-            (Self::RampReal, "IN" | "ASCEND" | "DESCEND" | "OUT") => Some(IecType::Real),
-            (Self::RampReal, "RESET" | "R" | "Q") => Some(IecType::Bool),
-            (Self::ScaleLin, "IN" | "IN_MIN" | "IN_MAX" | "OUT_MIN" | "OUT_MAX" | "OUT") => {
+        match (self, p) {
+            (Self::Ton | Self::Tof | Self::Tp, FbPin::In | FbPin::Q) => Some(IecType::Bool),
+            (Self::Ton | Self::Tof | Self::Tp, FbPin::Pt | FbPin::Et) => Some(IecType::Time),
+            (Self::Ctu, FbPin::Cu | FbPin::R | FbPin::Q) => Some(IecType::Bool),
+            (Self::Ctu, FbPin::Pv | FbPin::Cv) => Some(IecType::Int),
+            (Self::Ctd, FbPin::Cd | FbPin::Ld | FbPin::Q) => Some(IecType::Bool),
+            (Self::Ctd, FbPin::Pv | FbPin::Cv) => Some(IecType::Int),
+            (
+                Self::Ctud,
+                FbPin::Cu | FbPin::Cd | FbPin::R | FbPin::Ld | FbPin::Qu | FbPin::Qd | FbPin::Q,
+            ) => Some(IecType::Bool),
+            (Self::Ctud, FbPin::Pv | FbPin::Cv) => Some(IecType::Int),
+            (Self::RTrig | Self::FTrig, FbPin::Clk | FbPin::In | FbPin::Q) => Some(IecType::Bool),
+            (Self::Sr, FbPin::S1 | FbPin::S | FbPin::R | FbPin::Q1 | FbPin::Q) => {
+                Some(IecType::Bool)
+            }
+            (Self::Rs, FbPin::S | FbPin::R1 | FbPin::R | FbPin::Q1 | FbPin::Q) => {
+                Some(IecType::Bool)
+            }
+            (Self::Blink, FbPin::Enable | FbPin::In | FbPin::Out | FbPin::Q) => Some(IecType::Bool),
+            (Self::Blink, FbPin::TimeLow | FbPin::TimeHigh | FbPin::Et) => Some(IecType::Time),
+            (Self::Hysteresis, FbPin::In | FbPin::High | FbPin::Low) => Some(IecType::Real),
+            (Self::Hysteresis, FbPin::Out | FbPin::Q) => Some(IecType::Bool),
+            (Self::RampReal, FbPin::In | FbPin::Ascend | FbPin::Descend | FbPin::Out) => {
                 Some(IecType::Real)
             }
-            (Self::ScaleLin, "ERR" | "Q") => Some(IecType::Bool),
+            (Self::RampReal, FbPin::Reset | FbPin::R | FbPin::Q) => Some(IecType::Bool),
+            (
+                Self::ScaleLin,
+                FbPin::In
+                | FbPin::InMin
+                | FbPin::InMax
+                | FbPin::OutMin
+                | FbPin::OutMax
+                | FbPin::Out,
+            ) => Some(IecType::Real),
+            (Self::ScaleLin, FbPin::Err | FbPin::Q) => Some(IecType::Bool),
             _ => None,
         }
     }
@@ -374,90 +556,95 @@ impl FbInstance {
     }
 
     pub fn read_pin(&self, pin: &str) -> Result<IecValue, CoreError> {
-        let p = pin.to_ascii_uppercase();
+        let Some(p) = FbPin::parse(pin) else {
+            return Err(CoreError::UnknownFbPin {
+                instance: self.name.clone(),
+                pin: pin.to_string(),
+            });
+        };
         if self.kind.is_corrector() {
-            return match p.as_str() {
-                "EN" | "IN" => Ok(IecValue::Bool(self.in_bool)),
-                "R" | "RESET" => Ok(IecValue::Bool(self.r_bool)),
-                "Q" => Ok(IecValue::Bool(self.q)),
-                "SP" => Ok(IecValue::Real(self.sp_real)),
-                "PV" => Ok(IecValue::Real(self.pv_real)),
-                "ERR" => Ok(IecValue::Real(self.err_real)),
-                "KP" | "GAIN" => Ok(IecValue::Real(self.kp)),
-                "TI" => Ok(IecValue::Real(self.ti_s)),
-                "TD" => Ok(IecValue::Real(self.td_s)),
-                "OUT_MIN" => Ok(IecValue::Real(self.out_min)),
-                "OUT_MAX" => Ok(IecValue::Real(self.out_max)),
-                "OUT" | "CV" => Ok(IecValue::Real(self.out_real)),
+            return match p {
+                FbPin::En | FbPin::In => Ok(IecValue::Bool(self.in_bool)),
+                FbPin::R | FbPin::Reset => Ok(IecValue::Bool(self.r_bool)),
+                FbPin::Q => Ok(IecValue::Bool(self.q)),
+                FbPin::Sp => Ok(IecValue::Real(self.sp_real)),
+                FbPin::Pv => Ok(IecValue::Real(self.pv_real)),
+                FbPin::Err => Ok(IecValue::Real(self.err_real)),
+                FbPin::Kp | FbPin::Gain => Ok(IecValue::Real(self.kp)),
+                FbPin::Ti => Ok(IecValue::Real(self.ti_s)),
+                FbPin::Td => Ok(IecValue::Real(self.td_s)),
+                FbPin::OutMin => Ok(IecValue::Real(self.out_min)),
+                FbPin::OutMax => Ok(IecValue::Real(self.out_max)),
+                FbPin::Out | FbPin::Cv => Ok(IecValue::Real(self.out_real)),
                 _ => Err(CoreError::UnknownFbPin {
                     instance: self.name.clone(),
                     pin: pin.to_string(),
                 }),
             };
         }
-        match (self.kind, p.as_str()) {
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "IN") => {
+        match (self.kind, p) {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::In) => {
                 Ok(IecValue::Bool(self.in_bool))
             }
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "PT") => {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::Pt) => {
                 Ok(IecValue::Time(self.pt_ms))
             }
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "Q") => {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::Q) => {
                 Ok(IecValue::Bool(self.q))
             }
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "ET") => {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::Et) => {
                 Ok(IecValue::Time(self.et_ms))
             }
-            (StandardFbKind::Ctu, "CU") => Ok(IecValue::Bool(self.in_bool)),
-            (StandardFbKind::Ctu, "R") => Ok(IecValue::Bool(self.r_bool)),
-            (StandardFbKind::Ctu, "PV") => Ok(IecValue::Int(self.pv)),
-            (StandardFbKind::Ctu, "CV") => Ok(IecValue::Int(self.cv)),
-            (StandardFbKind::Ctu, "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::Ctd, "CD") => Ok(IecValue::Bool(self.in_bool)),
-            (StandardFbKind::Ctd, "LD") => Ok(IecValue::Bool(self.ld_bool)),
-            (StandardFbKind::Ctd, "PV") => Ok(IecValue::Int(self.pv)),
-            (StandardFbKind::Ctd, "CV") => Ok(IecValue::Int(self.cv)),
-            (StandardFbKind::Ctd, "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::Ctud, "CU") => Ok(IecValue::Bool(self.in_bool)),
-            (StandardFbKind::Ctud, "CD") => Ok(IecValue::Bool(self.cd_bool)),
-            (StandardFbKind::Ctud, "R") => Ok(IecValue::Bool(self.r_bool)),
-            (StandardFbKind::Ctud, "LD") => Ok(IecValue::Bool(self.ld_bool)),
-            (StandardFbKind::Ctud, "PV") => Ok(IecValue::Int(self.pv)),
-            (StandardFbKind::Ctud, "CV") => Ok(IecValue::Int(self.cv)),
-            (StandardFbKind::Ctud, "QU" | "Q") => Ok(IecValue::Bool(self.qu)),
-            (StandardFbKind::Ctud, "QD") => Ok(IecValue::Bool(self.qd)),
-            (StandardFbKind::RTrig | StandardFbKind::FTrig, "CLK" | "IN") => {
+            (StandardFbKind::Ctu, FbPin::Cu) => Ok(IecValue::Bool(self.in_bool)),
+            (StandardFbKind::Ctu, FbPin::R) => Ok(IecValue::Bool(self.r_bool)),
+            (StandardFbKind::Ctu, FbPin::Pv) => Ok(IecValue::Int(self.pv)),
+            (StandardFbKind::Ctu, FbPin::Cv) => Ok(IecValue::Int(self.cv)),
+            (StandardFbKind::Ctu, FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::Ctd, FbPin::Cd) => Ok(IecValue::Bool(self.in_bool)),
+            (StandardFbKind::Ctd, FbPin::Ld) => Ok(IecValue::Bool(self.ld_bool)),
+            (StandardFbKind::Ctd, FbPin::Pv) => Ok(IecValue::Int(self.pv)),
+            (StandardFbKind::Ctd, FbPin::Cv) => Ok(IecValue::Int(self.cv)),
+            (StandardFbKind::Ctd, FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::Ctud, FbPin::Cu) => Ok(IecValue::Bool(self.in_bool)),
+            (StandardFbKind::Ctud, FbPin::Cd) => Ok(IecValue::Bool(self.cd_bool)),
+            (StandardFbKind::Ctud, FbPin::R) => Ok(IecValue::Bool(self.r_bool)),
+            (StandardFbKind::Ctud, FbPin::Ld) => Ok(IecValue::Bool(self.ld_bool)),
+            (StandardFbKind::Ctud, FbPin::Pv) => Ok(IecValue::Int(self.pv)),
+            (StandardFbKind::Ctud, FbPin::Cv) => Ok(IecValue::Int(self.cv)),
+            (StandardFbKind::Ctud, FbPin::Qu | FbPin::Q) => Ok(IecValue::Bool(self.qu)),
+            (StandardFbKind::Ctud, FbPin::Qd) => Ok(IecValue::Bool(self.qd)),
+            (StandardFbKind::RTrig | StandardFbKind::FTrig, FbPin::Clk | FbPin::In) => {
                 Ok(IecValue::Bool(self.in_bool))
             }
-            (StandardFbKind::RTrig | StandardFbKind::FTrig, "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::Sr, "S1" | "S") => Ok(IecValue::Bool(self.s_bool)),
-            (StandardFbKind::Sr, "R") => Ok(IecValue::Bool(self.r_bool)),
-            (StandardFbKind::Sr, "Q1" | "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::Rs, "S") => Ok(IecValue::Bool(self.s_bool)),
-            (StandardFbKind::Rs, "R1" | "R") => Ok(IecValue::Bool(self.r_bool)),
-            (StandardFbKind::Rs, "Q1" | "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::Blink, "ENABLE" | "IN") => Ok(IecValue::Bool(self.in_bool)),
-            (StandardFbKind::Blink, "TIMELOW") => Ok(IecValue::Time(self.time_low_ms)),
-            (StandardFbKind::Blink, "TIMEHIGH") => Ok(IecValue::Time(self.time_high_ms)),
-            (StandardFbKind::Blink, "ET") => Ok(IecValue::Time(self.et_ms)),
-            (StandardFbKind::Blink, "OUT" | "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::Hysteresis, "IN") => Ok(IecValue::Real(self.pv_real)),
-            (StandardFbKind::Hysteresis, "HIGH") => Ok(IecValue::Real(self.out_max)),
-            (StandardFbKind::Hysteresis, "LOW") => Ok(IecValue::Real(self.out_min)),
-            (StandardFbKind::Hysteresis, "OUT" | "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::RampReal, "IN") => Ok(IecValue::Real(self.sp_real)),
-            (StandardFbKind::RampReal, "ASCEND") => Ok(IecValue::Real(self.ascend_rate)),
-            (StandardFbKind::RampReal, "DESCEND") => Ok(IecValue::Real(self.descend_rate)),
-            (StandardFbKind::RampReal, "RESET" | "R") => Ok(IecValue::Bool(self.r_bool)),
-            (StandardFbKind::RampReal, "OUT") => Ok(IecValue::Real(self.out_real)),
-            (StandardFbKind::RampReal, "Q") => Ok(IecValue::Bool(self.q)),
-            (StandardFbKind::ScaleLin, "IN") => Ok(IecValue::Real(self.pv_real)),
-            (StandardFbKind::ScaleLin, "IN_MIN") => Ok(IecValue::Real(self.in_min)),
-            (StandardFbKind::ScaleLin, "IN_MAX") => Ok(IecValue::Real(self.in_max)),
-            (StandardFbKind::ScaleLin, "OUT_MIN") => Ok(IecValue::Real(self.out_min)),
-            (StandardFbKind::ScaleLin, "OUT_MAX") => Ok(IecValue::Real(self.out_max)),
-            (StandardFbKind::ScaleLin, "OUT") => Ok(IecValue::Real(self.out_real)),
-            (StandardFbKind::ScaleLin, "ERR" | "Q") => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::RTrig | StandardFbKind::FTrig, FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::Sr, FbPin::S1 | FbPin::S) => Ok(IecValue::Bool(self.s_bool)),
+            (StandardFbKind::Sr, FbPin::R) => Ok(IecValue::Bool(self.r_bool)),
+            (StandardFbKind::Sr, FbPin::Q1 | FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::Rs, FbPin::S) => Ok(IecValue::Bool(self.s_bool)),
+            (StandardFbKind::Rs, FbPin::R1 | FbPin::R) => Ok(IecValue::Bool(self.r_bool)),
+            (StandardFbKind::Rs, FbPin::Q1 | FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::Blink, FbPin::Enable | FbPin::In) => Ok(IecValue::Bool(self.in_bool)),
+            (StandardFbKind::Blink, FbPin::TimeLow) => Ok(IecValue::Time(self.time_low_ms)),
+            (StandardFbKind::Blink, FbPin::TimeHigh) => Ok(IecValue::Time(self.time_high_ms)),
+            (StandardFbKind::Blink, FbPin::Et) => Ok(IecValue::Time(self.et_ms)),
+            (StandardFbKind::Blink, FbPin::Out | FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::Hysteresis, FbPin::In) => Ok(IecValue::Real(self.pv_real)),
+            (StandardFbKind::Hysteresis, FbPin::High) => Ok(IecValue::Real(self.out_max)),
+            (StandardFbKind::Hysteresis, FbPin::Low) => Ok(IecValue::Real(self.out_min)),
+            (StandardFbKind::Hysteresis, FbPin::Out | FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::RampReal, FbPin::In) => Ok(IecValue::Real(self.sp_real)),
+            (StandardFbKind::RampReal, FbPin::Ascend) => Ok(IecValue::Real(self.ascend_rate)),
+            (StandardFbKind::RampReal, FbPin::Descend) => Ok(IecValue::Real(self.descend_rate)),
+            (StandardFbKind::RampReal, FbPin::Reset | FbPin::R) => Ok(IecValue::Bool(self.r_bool)),
+            (StandardFbKind::RampReal, FbPin::Out) => Ok(IecValue::Real(self.out_real)),
+            (StandardFbKind::RampReal, FbPin::Q) => Ok(IecValue::Bool(self.q)),
+            (StandardFbKind::ScaleLin, FbPin::In) => Ok(IecValue::Real(self.pv_real)),
+            (StandardFbKind::ScaleLin, FbPin::InMin) => Ok(IecValue::Real(self.in_min)),
+            (StandardFbKind::ScaleLin, FbPin::InMax) => Ok(IecValue::Real(self.in_max)),
+            (StandardFbKind::ScaleLin, FbPin::OutMin) => Ok(IecValue::Real(self.out_min)),
+            (StandardFbKind::ScaleLin, FbPin::OutMax) => Ok(IecValue::Real(self.out_max)),
+            (StandardFbKind::ScaleLin, FbPin::Out) => Ok(IecValue::Real(self.out_real)),
+            (StandardFbKind::ScaleLin, FbPin::Err | FbPin::Q) => Ok(IecValue::Bool(self.q)),
             _ => Err(CoreError::UnknownFbPin {
                 instance: self.name.clone(),
                 pin: pin.to_string(),
@@ -466,52 +653,57 @@ impl FbInstance {
     }
 
     pub fn write_pin(&mut self, pin: &str, val: &IecValue) -> Result<(), CoreError> {
-        let p = pin.to_ascii_uppercase();
+        let Some(p) = FbPin::parse(pin) else {
+            return Err(CoreError::UnknownFbPin {
+                instance: self.name.clone(),
+                pin: pin.to_string(),
+            });
+        };
         if self.kind.is_corrector() {
-            match p.as_str() {
-                "EN" | "IN" => {
+            match p {
+                FbPin::En | FbPin::In => {
                     self.in_bool = val.as_bool()?;
                 }
-                "R" | "RESET" => {
+                FbPin::R | FbPin::Reset => {
                     self.r_bool = val.as_bool()?;
                 }
-                "Q" => {
+                FbPin::Q => {
                     self.q = val.as_bool()?;
                 }
-                "SP" => {
+                FbPin::Sp => {
                     self.sp_real = val.as_real()?;
                     self.direct_err_mode = false;
                 }
-                "PV" => {
+                FbPin::Pv => {
                     self.pv_real = val.as_real()?;
                     self.direct_err_mode = false;
                 }
-                "ERR" => {
+                FbPin::Err => {
                     self.err_real = val.as_real()?;
                     self.direct_err_mode = true;
                 }
-                "KP" | "GAIN" => {
+                FbPin::Kp | FbPin::Gain => {
                     self.kp = val.as_real()?;
                 }
-                "TI" => {
+                FbPin::Ti => {
                     self.ti_s = match val {
                         IecValue::Time(ms) => (*ms as f32) / 1000.0,
                         other => other.as_real()?,
                     };
                 }
-                "TD" => {
+                FbPin::Td => {
                     self.td_s = match val {
                         IecValue::Time(ms) => (*ms as f32) / 1000.0,
                         other => other.as_real()?,
                     };
                 }
-                "OUT_MIN" => {
+                FbPin::OutMin => {
                     self.out_min = val.as_real()?;
                 }
-                "OUT_MAX" => {
+                FbPin::OutMax => {
                     self.out_max = val.as_real()?;
                 }
-                "OUT" | "CV" => {
+                FbPin::Out | FbPin::Cv => {
                     self.out_real = val.as_real()?;
                 }
                 _ => {
@@ -523,162 +715,162 @@ impl FbInstance {
             }
             return Ok(());
         }
-        match (self.kind, p.as_str()) {
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "IN") => {
+        match (self.kind, p) {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::In) => {
                 self.in_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "PT") => {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::Pt) => {
                 self.pt_ms = val.as_time_ms()?;
             }
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "Q") => {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, "ET") => {
+            (StandardFbKind::Ton | StandardFbKind::Tof | StandardFbKind::Tp, FbPin::Et) => {
                 self.et_ms = val.as_time_ms()?;
             }
-            (StandardFbKind::Ctu, "CU") => {
+            (StandardFbKind::Ctu, FbPin::Cu) => {
                 self.in_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctu, "R") => {
+            (StandardFbKind::Ctu, FbPin::R) => {
                 self.r_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctu, "PV") => {
+            (StandardFbKind::Ctu, FbPin::Pv) => {
                 self.pv = val.as_int()?;
             }
-            (StandardFbKind::Ctu, "CV") => {
+            (StandardFbKind::Ctu, FbPin::Cv) => {
                 self.cv = val.as_int()?;
             }
-            (StandardFbKind::Ctu, "Q") => {
+            (StandardFbKind::Ctu, FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Ctd, "CD") => {
+            (StandardFbKind::Ctd, FbPin::Cd) => {
                 self.in_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctd, "LD") => {
+            (StandardFbKind::Ctd, FbPin::Ld) => {
                 self.ld_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctd, "PV") => {
+            (StandardFbKind::Ctd, FbPin::Pv) => {
                 self.pv = val.as_int()?;
             }
-            (StandardFbKind::Ctd, "CV") => {
+            (StandardFbKind::Ctd, FbPin::Cv) => {
                 self.cv = val.as_int()?;
             }
-            (StandardFbKind::Ctd, "Q") => {
+            (StandardFbKind::Ctd, FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Ctud, "CU") => {
+            (StandardFbKind::Ctud, FbPin::Cu) => {
                 self.in_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctud, "CD") => {
+            (StandardFbKind::Ctud, FbPin::Cd) => {
                 self.cd_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctud, "R") => {
+            (StandardFbKind::Ctud, FbPin::R) => {
                 self.r_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctud, "LD") => {
+            (StandardFbKind::Ctud, FbPin::Ld) => {
                 self.ld_bool = val.as_bool()?;
             }
-            (StandardFbKind::Ctud, "PV") => {
+            (StandardFbKind::Ctud, FbPin::Pv) => {
                 self.pv = val.as_int()?;
             }
-            (StandardFbKind::Ctud, "CV") => {
+            (StandardFbKind::Ctud, FbPin::Cv) => {
                 self.cv = val.as_int()?;
             }
-            (StandardFbKind::Ctud, "QU" | "Q") => {
+            (StandardFbKind::Ctud, FbPin::Qu | FbPin::Q) => {
                 self.qu = val.as_bool()?;
                 self.q = self.qu;
             }
-            (StandardFbKind::Ctud, "QD") => {
+            (StandardFbKind::Ctud, FbPin::Qd) => {
                 self.qd = val.as_bool()?;
             }
-            (StandardFbKind::RTrig | StandardFbKind::FTrig, "CLK" | "IN") => {
+            (StandardFbKind::RTrig | StandardFbKind::FTrig, FbPin::Clk | FbPin::In) => {
                 self.in_bool = val.as_bool()?;
             }
-            (StandardFbKind::RTrig | StandardFbKind::FTrig, "Q") => {
+            (StandardFbKind::RTrig | StandardFbKind::FTrig, FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Sr, "S1" | "S") => {
+            (StandardFbKind::Sr, FbPin::S1 | FbPin::S) => {
                 self.s_bool = val.as_bool()?;
             }
-            (StandardFbKind::Sr, "R") => {
+            (StandardFbKind::Sr, FbPin::R) => {
                 self.r_bool = val.as_bool()?;
             }
-            (StandardFbKind::Sr, "Q1" | "Q") => {
+            (StandardFbKind::Sr, FbPin::Q1 | FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Rs, "S") => {
+            (StandardFbKind::Rs, FbPin::S) => {
                 self.s_bool = val.as_bool()?;
             }
-            (StandardFbKind::Rs, "R1" | "R") => {
+            (StandardFbKind::Rs, FbPin::R1 | FbPin::R) => {
                 self.r_bool = val.as_bool()?;
             }
-            (StandardFbKind::Rs, "Q1" | "Q") => {
+            (StandardFbKind::Rs, FbPin::Q1 | FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Blink, "ENABLE" | "IN") => {
+            (StandardFbKind::Blink, FbPin::Enable | FbPin::In) => {
                 self.in_bool = val.as_bool()?;
             }
-            (StandardFbKind::Blink, "TIMELOW") => {
+            (StandardFbKind::Blink, FbPin::TimeLow) => {
                 self.time_low_ms = val.as_time_ms()?;
             }
-            (StandardFbKind::Blink, "TIMEHIGH") => {
+            (StandardFbKind::Blink, FbPin::TimeHigh) => {
                 self.time_high_ms = val.as_time_ms()?;
             }
-            (StandardFbKind::Blink, "ET") => {
+            (StandardFbKind::Blink, FbPin::Et) => {
                 self.et_ms = val.as_time_ms()?;
             }
-            (StandardFbKind::Blink, "OUT" | "Q") => {
+            (StandardFbKind::Blink, FbPin::Out | FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::Hysteresis, "IN") => {
+            (StandardFbKind::Hysteresis, FbPin::In) => {
                 self.pv_real = val.as_real()?;
             }
-            (StandardFbKind::Hysteresis, "HIGH") => {
+            (StandardFbKind::Hysteresis, FbPin::High) => {
                 self.out_max = val.as_real()?;
             }
-            (StandardFbKind::Hysteresis, "LOW") => {
+            (StandardFbKind::Hysteresis, FbPin::Low) => {
                 self.out_min = val.as_real()?;
             }
-            (StandardFbKind::Hysteresis, "OUT" | "Q") => {
+            (StandardFbKind::Hysteresis, FbPin::Out | FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::RampReal, "IN") => {
+            (StandardFbKind::RampReal, FbPin::In) => {
                 self.sp_real = val.as_real()?;
             }
-            (StandardFbKind::RampReal, "ASCEND") => {
+            (StandardFbKind::RampReal, FbPin::Ascend) => {
                 self.ascend_rate = val.as_real()?;
             }
-            (StandardFbKind::RampReal, "DESCEND") => {
+            (StandardFbKind::RampReal, FbPin::Descend) => {
                 self.descend_rate = val.as_real()?;
             }
-            (StandardFbKind::RampReal, "RESET" | "R") => {
+            (StandardFbKind::RampReal, FbPin::Reset | FbPin::R) => {
                 self.r_bool = val.as_bool()?;
             }
-            (StandardFbKind::RampReal, "OUT") => {
+            (StandardFbKind::RampReal, FbPin::Out) => {
                 self.out_real = val.as_real()?;
             }
-            (StandardFbKind::RampReal, "Q") => {
+            (StandardFbKind::RampReal, FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
-            (StandardFbKind::ScaleLin, "IN") => {
+            (StandardFbKind::ScaleLin, FbPin::In) => {
                 self.pv_real = val.as_real()?;
             }
-            (StandardFbKind::ScaleLin, "IN_MIN") => {
+            (StandardFbKind::ScaleLin, FbPin::InMin) => {
                 self.in_min = val.as_real()?;
             }
-            (StandardFbKind::ScaleLin, "IN_MAX") => {
+            (StandardFbKind::ScaleLin, FbPin::InMax) => {
                 self.in_max = val.as_real()?;
             }
-            (StandardFbKind::ScaleLin, "OUT_MIN") => {
+            (StandardFbKind::ScaleLin, FbPin::OutMin) => {
                 self.out_min = val.as_real()?;
             }
-            (StandardFbKind::ScaleLin, "OUT_MAX") => {
+            (StandardFbKind::ScaleLin, FbPin::OutMax) => {
                 self.out_max = val.as_real()?;
             }
-            (StandardFbKind::ScaleLin, "OUT") => {
+            (StandardFbKind::ScaleLin, FbPin::Out) => {
                 self.out_real = val.as_real()?;
             }
-            (StandardFbKind::ScaleLin, "ERR" | "Q") => {
+            (StandardFbKind::ScaleLin, FbPin::Err | FbPin::Q) => {
                 self.q = val.as_bool()?;
             }
             _ => {
