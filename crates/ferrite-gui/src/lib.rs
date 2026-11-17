@@ -1,6 +1,10 @@
 rust_i18n::i18n!("locales");
 pub mod alarms_panel;
 pub mod app;
+pub mod app_editors;
+pub mod app_project;
+pub mod app_sim;
+pub mod app_views;
 pub mod canvas_fbd;
 pub mod canvas_ld;
 pub mod canvas_sfc;
@@ -3327,5 +3331,281 @@ mod tests {
         assert!(
             matches!(card_light.background, Some(iced::Background::Color(c)) if c == iced::Color::WHITE)
         );
+    }
+
+    #[test]
+    fn test_modbus_client_write_persists_across_gui_scan_tick()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::types::{IecType, IecValue};
+        use ferrite_fieldbus_modbus::{ModbusRequest, ModbusResponse, ModbusTcpClient};
+
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_modbus_write_persist_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let mut proj = ferrite_project::Project::scaffold(&temp_dir, "modbus_persist")?;
+        // Replace POUs with a single ST observer so main_safety does not overwrite %MX0.0.
+        proj.pous.clear();
+        proj.manifest.pous.clear();
+        proj.add_pou("modbus_obs", ferrite_core::LanguageKind::St)?;
+        let st_src = "PROGRAM modbus_obs\n    %QX0.0 := %MX0.0;\nEND_PROGRAM\n";
+        proj.pous.insert(
+            "modbus_obs".to_string(),
+            PouSource::St(ferrite_lang_st::StProgram::parse("modbus_obs", st_src)?),
+        );
+        if let Some(task) = proj.manifest.tasks.first_mut() {
+            task.pou_order = vec!["modbus_obs".to_string()];
+        }
+
+        let mut app = FerriteStudioApp::new(proj);
+        app.modbus_port = 0;
+        app.toggle_modbus_server();
+        let addr = app
+            .modbus_server
+            .as_ref()
+            .ok_or("modbus server failed to start")?
+            .bind_addr();
+
+        let mut client = ModbusTcpClient::connect(addr)?;
+        let resp = client.send_request(
+            1,
+            &ModbusRequest::WriteSingleCoil {
+                address: 1000,
+                value: true,
+            },
+        )?;
+        assert_eq!(
+            resp,
+            ModbusResponse::WriteSingleCoil {
+                address: 1000,
+                value: true,
+            }
+        );
+
+        let _ = app.execute_plc_scan_tick()?;
+        let rt = app.runtime.as_ref().ok_or("runtime missing")?;
+        assert_eq!(
+            rt.process_image.read("%MX0.0".parse()?, IecType::Bool)?,
+            IecValue::Bool(true)
+        );
+        assert_eq!(
+            rt.process_image.read("%QX0.0".parse()?, IecType::Bool)?,
+            IecValue::Bool(true)
+        );
+
+        app.toggle_modbus_server();
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_ld_add_rung_recompiles_runtime() -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::types::IecValue;
+
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_ld_add_rung_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let proj = ferrite_project::Project::scaffold(&temp_dir, "ld_add_rung_test")?;
+        let mut app = FerriteStudioApp::new(proj);
+
+        let _ = app.update(Message::LdAddRung("main_safety".to_string()));
+        assert!(
+            app.diagnostics.is_empty(),
+            "adding default LD rung should not introduce diagnostics: {:?}",
+            app.diagnostics
+        );
+
+        {
+            let rt = app.runtime.as_mut().ok_or("runtime missing")?;
+            rt.force("EStop_OK", IecValue::Bool(false))?;
+            rt.force("Start_Button", IecValue::Bool(true))?;
+        }
+
+        let _ = app.execute_plc_scan_tick()?;
+        let rt = app.runtime.as_ref().ok_or("runtime missing")?;
+        assert_eq!(
+            rt.read_value("Permissive_OK")?,
+            IecValue::Bool(true),
+            "newly added LD rung should be compiled into runtime immediately"
+        );
+
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_max_speed_batch_samples_every_scan_in_trend()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_batch_trend_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let proj = ferrite_project::Project::scaffold(&temp_dir, "batch_trend_test")?;
+        let mut app = FerriteStudioApp::new(proj);
+        let expected_step_ms = app.project.manifest.scan_cycle_ms.max(20);
+
+        let tel = app.execute_plc_scan_batch(5)?;
+        assert_eq!(tel.scan_count, 5);
+        assert_eq!(
+            app.trend_plotter
+                .channels
+                .get("SP")
+                .map(|c| c.points.len()),
+            Some(5)
+        );
+        assert_eq!(app.twin_elapsed_ms, 5 * expected_step_ms);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_hal_errors_pause_simulation_and_surface_banner()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferrite_core::ProcessImage;
+        use ferrite_hal::{HalError, HardwareDriver};
+        use std::collections::HashMap;
+
+        struct FailingHal {
+            fail_read: bool,
+        }
+
+        impl HardwareDriver for FailingHal {
+            fn name(&self) -> &str {
+                "FailingHal"
+            }
+
+            fn read_inputs(&mut self, _pi: &mut ProcessImage) -> Result<(), HalError> {
+                if self.fail_read {
+                    Err(HalError::PermissionDenied(17))
+                } else {
+                    Ok(())
+                }
+            }
+
+            fn write_outputs(&mut self, _pi: &ProcessImage) -> Result<(), HalError> {
+                Err(HalError::DriverFault {
+                    pin: 27,
+                    message: "short circuit".to_string(),
+                })
+            }
+
+            fn pin_levels(&self) -> HashMap<u32, bool> {
+                HashMap::new()
+            }
+
+            fn set_mock_input(&mut self, _bcm: u32, _level: bool) -> Result<(), HalError> {
+                Ok(())
+            }
+        }
+
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_hal_error_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let proj = ferrite_project::Project::scaffold(&temp_dir, "hal_err_test")?;
+        let mut app = FerriteStudioApp::new(proj);
+        app.hal_enabled = true;
+
+        // 1. Failing read_inputs pauses sim and updates status_banner
+        app.sim_running = true;
+        app.hal_driver = Box::new(FailingHal { fail_read: true });
+        assert!(app.execute_plc_scan_tick().is_err());
+        assert!(!app.sim_running);
+        assert!(app.status_banner.contains("HAL read_inputs error"));
+
+        // 2. Failing write_outputs pauses sim and updates status_banner
+        app.sim_running = true;
+        app.hal_driver = Box::new(FailingHal { fail_read: false });
+        assert!(app.execute_plc_scan_tick().is_err());
+        assert!(!app.sim_running);
+        assert!(app.status_banner.contains("HAL write_outputs error"));
+        assert!(app.status_banner.contains("short circuit"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_st_editor_history_coalesces_rapid_edits() -> Result<(), Box<dyn std::error::Error>> {
+        use iced::widget::text_editor::{Action, Edit, Motion};
+
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_st_coalesce_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let proj = ferrite_project::Project::scaffold(&temp_dir, "st_coalesce_test")?;
+        let mut app = FerriteStudioApp::new(proj);
+        let original_src = match app.project.pous.get("math_pid") {
+            Some(PouSource::St(st)) => st.source.clone(),
+            _ => return Err("math_pid ST POU missing".into()),
+        };
+
+        // Cursor-only movement must not dirty the project or push history
+        let _ = app.update(Message::StEditorAction(
+            "math_pid".to_string(),
+            Action::Move(Motion::End),
+        ));
+        assert!(!app.modified);
+        assert!(!app.can_undo());
+
+        // Rapid character edits within HISTORY_COALESCE collapse into a single undo entry
+        for ch in ['/', '/', ' ', 'o', 'k'] {
+            let _ = app.update(Message::StEditorAction(
+                "math_pid".to_string(),
+                Action::Edit(Edit::Insert(ch)),
+            ));
+        }
+        assert!(app.modified);
+        assert_eq!(app.undo_stack.len(), 1);
+        let edited_src = match app.project.pous.get("math_pid") {
+            Some(PouSource::St(st)) => st.source.clone(),
+            _ => return Err("math_pid ST POU missing".into()),
+        };
+        assert_ne!(edited_src, original_src);
+
+        // Undo restores original source; redo restores the coalesced edit
+        app.undo();
+        let after_undo = match app.project.pous.get("math_pid") {
+            Some(PouSource::St(st)) => st.source.clone(),
+            _ => return Err("math_pid ST POU missing".into()),
+        };
+        assert_eq!(after_undo, original_src);
+
+        app.redo();
+        let after_redo = match app.project.pous.get("math_pid") {
+            Some(PouSource::St(st)) => st.source.clone(),
+            _ => return Err("math_pid ST POU missing".into()),
+        };
+        assert_eq!(after_redo, edited_src);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
     }
 }

@@ -623,6 +623,38 @@ impl ProcessImage {
     pub fn read_marker_lreal(&self, lword_idx: usize) -> Result<f64, CoreError> {
         self.read_marker_lword(lword_idx).map(f64::from_bits)
     }
+
+    /// Merges byte/bit-level changes in `outputs` (`%Q`) and `markers` (`%M`) from `external`
+    /// relative to `baseline` into `self`, preserving unrelated PLC-written bits/bytes
+    /// and active force masks.
+    pub fn merge_changed_from(&mut self, baseline: &ProcessImage, external: &ProcessImage) {
+        let len_out = self
+            .outputs
+            .len()
+            .min(baseline.outputs.len())
+            .min(external.outputs.len());
+        for i in 0..len_out {
+            let changed = external.outputs[i] ^ baseline.outputs[i];
+            if changed != 0 {
+                let effective_changed = changed & !self.force_mask_outputs[i];
+                self.outputs[i] = (self.outputs[i] & !effective_changed)
+                    | (external.outputs[i] & effective_changed);
+            }
+        }
+        let len_m = self
+            .markers
+            .len()
+            .min(baseline.markers.len())
+            .min(external.markers.len());
+        for i in 0..len_m {
+            let changed = external.markers[i] ^ baseline.markers[i];
+            if changed != 0 {
+                let effective_changed = changed & !self.force_mask_markers[i];
+                self.markers[i] = (self.markers[i] & !effective_changed)
+                    | (external.markers[i] & effective_changed);
+            }
+        }
+    }
 }
 
 pub type MemoryMap = ProcessImage;
@@ -733,6 +765,42 @@ mod tests {
         let ml_out: DirectAddress = "%ML20".parse()?; // 20 * 8 = 160 > 128
         assert!(matches!(pi.read(ml_out, IecType::Lword), Err(CoreError::AddressOutOfBounds(_))));
         assert!(matches!(pi.write(ml_out, &lword_val), Err(CoreError::AddressOutOfBounds(_))));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_merge_changed_from_preserves_unrelated_plc_writes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut baseline = ProcessImage::new(64);
+        baseline.write("%QX0.0".parse()?, &IecValue::Bool(true))?;
+        baseline.write("%MX0.0".parse()?, &IecValue::Bool(true))?;
+        baseline.write_marker_word(2, 0x1234)?;
+
+        // PLC mutated %QX0.1, %MX0.1, and %MW3 during scan
+        let mut plc = baseline.clone();
+        plc.write("%QX0.1".parse()?, &IecValue::Bool(true))?;
+        plc.write("%MX0.1".parse()?, &IecValue::Bool(true))?;
+        plc.write_marker_word(3, 0xABCD)?;
+
+        // External (Modbus) mutated %QX0.2, cleared %MX0.0, and wrote %MW2
+        let mut external = baseline.clone();
+        external.write("%QX0.2".parse()?, &IecValue::Bool(true))?;
+        external.write("%MX0.0".parse()?, &IecValue::Bool(false))?;
+        external.write_marker_word(2, 0x5678)?;
+
+        plc.merge_changed_from(&baseline, &external);
+
+        // External changes applied
+        assert_eq!(plc.read("%QX0.2".parse()?, IecType::Bool)?, IecValue::Bool(true));
+        assert_eq!(plc.read("%MX0.0".parse()?, IecType::Bool)?, IecValue::Bool(false));
+        assert_eq!(plc.read_marker_word(2)?, 0x5678);
+
+        // Unrelated PLC writes preserved
+        assert_eq!(plc.read("%QX0.0".parse()?, IecType::Bool)?, IecValue::Bool(true));
+        assert_eq!(plc.read("%QX0.1".parse()?, IecType::Bool)?, IecValue::Bool(true));
+        assert_eq!(plc.read("%MX0.1".parse()?, IecType::Bool)?, IecValue::Bool(true));
+        assert_eq!(plc.read_marker_word(3)?, 0xABCD);
 
         Ok(())
     }

@@ -65,25 +65,6 @@ impl std::fmt::Display for UiLanguage {
     }
 }
 
-/// Detects the system OS language on startup via `sys_locale`, defaulting to English.
-pub fn detect_os_language() -> UiLanguage {
-    if let Some(locale) = sys_locale::get_locale() {
-        let lower = locale.to_lowercase();
-        if lower.starts_with("fr") {
-            return UiLanguage::Fr;
-        } else if lower.starts_with("en") {
-            return UiLanguage::En;
-        } else if lower.starts_with("de") {
-            return UiLanguage::De;
-        } else if lower.starts_with("es") {
-            return UiLanguage::Es;
-        } else if lower.starts_with("it") {
-            return UiLanguage::It;
-        }
-    }
-    UiLanguage::En
-}
-
 /// Translates a key for a specific `UiLanguage`.
 pub fn translate(key: &str, lang: UiLanguage) -> String {
     match lang {
@@ -125,12 +106,6 @@ macro_rules! tr {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_detect_os_language() {
-        let lang = detect_os_language();
-        assert!(UiLanguage::ALL.contains(&lang));
-    }
 
     #[test]
     fn test_translation_all_languages_and_interpolation() {
