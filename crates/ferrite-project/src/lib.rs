@@ -1315,21 +1315,8 @@ END_PROGRAM
 
         let mut pous = HashMap::new();
         for entry in &manifest.pous {
-            let rel = Path::new(&entry.path);
-            if rel.is_absolute()
-                || rel.components().any(|c| {
-                    matches!(
-                        c,
-                        std::path::Component::ParentDir
-                            | std::path::Component::Prefix(_)
-                            | std::path::Component::RootDir
-                    )
-                })
-            {
-                return Err(ProjectError::ValidationFailed(1));
-            }
-
-            let pou_path = root_dir.join(&entry.path);
+            let rel = validate_relative_path(&entry.path)?;
+            let pou_path = root_dir.join(rel);
             let canonical_pou = pou_path.canonicalize().map_err(|source| ProjectError::Io {
                 path: pou_path.clone(),
                 source,
@@ -1400,7 +1387,9 @@ END_PROGRAM
             return Err(ProjectError::ValidationFailed(1));
         }
 
-        let pou_path = target_dir.join(&entry.path);
+        let rel = validate_relative_path(&entry.path)?;
+        let pou_path = target_dir.join(rel);
+        ensure_within_root(target_dir, &pou_path)?;
         let serialized = match pou {
             PouSource::Ld(p) => p.to_json_pretty()?,
             PouSource::Sfc(p) => p.to_json_pretty()?,
@@ -1441,7 +1430,7 @@ END_PROGRAM
     }
 }
 
-fn validate_pou_name(name: &str) -> Result<&str, ProjectError> {
+pub(crate) fn validate_pou_name(name: &str) -> Result<&str, ProjectError> {
     let clean = name.trim();
     if clean.is_empty()
         || clean.contains(['/', '\\', ':', '.', '\0'])
@@ -1450,6 +1439,62 @@ fn validate_pou_name(name: &str) -> Result<&str, ProjectError> {
         return Err(ProjectError::ValidationFailed(1));
     }
     Ok(clean)
+}
+
+pub(crate) fn validate_relative_path(rel_path: &str) -> Result<&Path, ProjectError> {
+    let rel = Path::new(rel_path);
+    if rel_path.trim().is_empty()
+        || rel.is_absolute()
+        || rel.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::Prefix(_)
+                    | std::path::Component::RootDir
+            )
+        })
+        || !rel
+            .components()
+            .any(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(ProjectError::ValidationFailed(1));
+    }
+    Ok(rel)
+}
+
+fn ensure_within_root(root: &Path, target: &Path) -> Result<(), ProjectError> {
+    if !root.exists() {
+        return Ok(());
+    }
+    let canonical_root = root.canonicalize().map_err(|source| ProjectError::Io {
+        path: root.to_path_buf(),
+        source,
+    })?;
+    if target.exists() {
+        let canonical_target = target.canonicalize().map_err(|source| ProjectError::Io {
+            path: target.to_path_buf(),
+            source,
+        })?;
+        if !canonical_target.starts_with(&canonical_root) {
+            return Err(ProjectError::ValidationFailed(1));
+        }
+        return Ok(());
+    }
+    let mut ancestor = target.parent();
+    while let Some(dir) = ancestor {
+        if dir.exists() {
+            let canonical_dir = dir.canonicalize().map_err(|source| ProjectError::Io {
+                path: dir.to_path_buf(),
+                source,
+            })?;
+            if !canonical_dir.starts_with(&canonical_root) {
+                return Err(ProjectError::ValidationFailed(1));
+            }
+            break;
+        }
+        ancestor = dir.parent();
+    }
+    Ok(())
 }
 
 fn rewrite_qualified_symbol(text: &str, old_prefix: &str, new_prefix: &str) -> String {
@@ -1899,11 +1944,11 @@ impl Project {
 
     /// Deletes a POU across manifest, pous map, task execution orders, and on-disk files.
     pub fn delete_pou(&mut self, name: &str) -> Result<(), ProjectError> {
-        self.pous.remove(name);
-        if let Some(pos) = self.manifest.pous.iter().position(|p| p.name == name) {
-            let entry = self.manifest.pous.remove(pos);
+        if let Some(entry) = self.manifest.pous.iter().find(|p| p.name == name) {
+            let rel = validate_relative_path(&entry.path)?;
             if self.root_dir.exists() {
-                let file_path = self.root_dir.join(&entry.path);
+                let file_path = self.root_dir.join(rel);
+                ensure_within_root(&self.root_dir, &file_path)?;
                 if file_path.exists() {
                     std::fs::remove_file(&file_path).map_err(|source| ProjectError::Io {
                         path: file_path,
@@ -1912,6 +1957,8 @@ impl Project {
                 }
             }
         }
+        self.pous.remove(name);
+        self.manifest.pous.retain(|p| p.name != name);
         for task in &mut self.manifest.tasks {
             task.pou_order.retain(|p| p != name);
         }
@@ -2858,6 +2905,102 @@ assert = [
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_import_plcopen_rejects_path_traversal_pou_name()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base_dir = env::temp_dir().join(format!(
+            "ferrite_test_plcopen_traversal_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if base_dir.exists() {
+            let _ = fs::remove_dir_all(&base_dir);
+        }
+        fs::create_dir_all(&base_dir)?;
+        let target_dir = base_dir.join("project");
+        let outside_file = base_dir.join("outside.st");
+
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<project xmlns="http://www.plcopen.org/xml/tc6_0201">
+  <fileHeader companyName="FerritePLC" productName="FerritePLC" productVersion="0.1" creationDateTime="2026-01-01T00:00:00Z"/>
+  <contentHeader name="traversal_test">
+    <coordinateInfo>
+      <fbd><scaling x="1" y="1"/></fbd>
+      <ld><scaling x="1" y="1"/></ld>
+      <sfc><scaling x="1" y="1"/></sfc>
+    </coordinateInfo>
+  </contentHeader>
+  <types>
+    <dataTypes/>
+    <pous>
+      <pou name="../../outside" pouType="program">
+        <body>
+          <ST><![CDATA[PROGRAM outside
+    Permissive_OK := TRUE;
+END_PROGRAM]]></ST>
+        </body>
+      </pou>
+    </pous>
+  </types>
+</project>"#;
+
+        let res = Project::import_plcopen_xml(xml, &target_dir);
+        assert!(
+            matches!(res, Err(ProjectError::ValidationFailed(_))),
+            "Expected Err(ProjectError::ValidationFailed(_)), got {res:?}"
+        );
+        assert!(
+            !outside_file.exists(),
+            "Traversal write occurred outside target_dir at {outside_file:?}"
+        );
+
+        let _ = fs::remove_dir_all(&base_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_save_and_delete_pou_reject_traversal_manifest_path()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base_dir = env::temp_dir().join(format!(
+            "ferrite_test_manifest_traversal_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if base_dir.exists() {
+            let _ = fs::remove_dir_all(&base_dir);
+        }
+        fs::create_dir_all(&base_dir)?;
+        let proj_dir = base_dir.join("project");
+        let escape_file = base_dir.join("escape.st");
+        fs::write(&escape_file, "keep_me")?;
+
+        let mut proj = Project::scaffold(&proj_dir, "traversal_manifest")?;
+        let pou_name = proj.manifest.pous[0].name.clone();
+        proj.manifest.pous[0].path = "../escape.st".to_string();
+
+        let save_res = proj.save_pou(&proj_dir, &pou_name);
+        assert!(
+            matches!(save_res, Err(ProjectError::ValidationFailed(_))),
+            "Expected save_pou to fail with ValidationFailed, got {save_res:?}"
+        );
+        assert_eq!(fs::read_to_string(&escape_file)?, "keep_me");
+
+        let delete_res = proj.delete_pou(&pou_name);
+        assert!(
+            matches!(delete_res, Err(ProjectError::ValidationFailed(_))),
+            "Expected delete_pou to fail with ValidationFailed, got {delete_res:?}"
+        );
+        assert!(
+            escape_file.exists(),
+            "Traversal delete removed file outside project root"
+        );
+
+        let _ = fs::remove_dir_all(&base_dir);
         Ok(())
     }
 }

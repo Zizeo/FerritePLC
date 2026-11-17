@@ -308,7 +308,8 @@ impl PlcOpenTc6 {
                             if attr.key.as_ref() == b"name"
                                 && let Ok(val) = std::str::from_utf8(&attr.value)
                             {
-                                current_pou_name = Some(val.to_string());
+                                let clean_name = crate::validate_pou_name(val)?;
+                                current_pou_name = Some(clean_name.to_string());
                             }
                         }
                     }
@@ -465,6 +466,7 @@ impl PlcOpenTc6 {
 
         // Write imported POUs into project
         for (pou_name, kind, content) in imported_pous {
+            let pou_name = crate::validate_pou_name(&pou_name)?.to_string();
             let pou_src = match kind {
                 LanguageKind::St => {
                     let st = ferrite_lang_st::StProgram::parse(&pou_name, &content)
