@@ -952,12 +952,15 @@ impl FerriteStudioApp {
 
     #[cfg(test)]
     pub fn new_test_app() -> Self {
+        static TEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = TEST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let temp_dir = std::env::temp_dir().join(format!(
-            "ferrite_test_help_{}",
+            "ferrite_test_help_{}_{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
-                .as_nanos()
+                .as_nanos(),
+            seq
         ));
         let proj = crate::resolve_or_scaffold_project(Some(&temp_dir))
             .unwrap_or_else(|_| panic!("Failed to scaffold test project"));

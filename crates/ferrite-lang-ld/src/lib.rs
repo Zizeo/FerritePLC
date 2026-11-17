@@ -423,26 +423,28 @@ impl LdProgram {
                             },
                         },
                     })?;
-                    if IecValue::parse_literal(val_or_sym, Some(pty)).is_err() {
-                        let sym_ty =
+                    let actual_ty = match IecValue::parse_literal(val_or_sym, Some(pty)) {
+                        Ok(lit) => lit.iec_type(),
+                        Err(_) => {
                             SymbolResolver::validate_readable_symbol(tags, val_or_sym, &self.name)
                                 .map_err(|source| LdError::Ir {
                                     pou: self.name.clone(),
                                     source,
-                                })?;
-                        if !types_compatible(pty, sym_ty) {
-                            return Err(LdError::Ir {
-                                pou: self.name.clone(),
-                                source: IrError::TypeMismatch {
-                                    pou: self.name.clone(),
-                                    expected: pty,
-                                    actual: sym_ty,
-                                    context: format!(
-                                        "FB '{instance}' input pin '{pin}' <- '{val_or_sym}'"
-                                    ),
-                                },
-                            });
+                                })?
                         }
+                    };
+                    if !types_compatible(pty, actual_ty) {
+                        return Err(LdError::Ir {
+                            pou: self.name.clone(),
+                            source: IrError::TypeMismatch {
+                                pou: self.name.clone(),
+                                expected: pty,
+                                actual: actual_ty,
+                                context: format!(
+                                    "FB '{instance}' input pin '{pin}' <- '{val_or_sym}'"
+                                ),
+                            },
+                        });
                     }
                 }
                 for (pin, target) in outputs {
@@ -1645,6 +1647,42 @@ mod tests {
             ld_bad_out.validate(&tags),
             Err(LdError::Ir {
                 source: IrError::TypeMismatch { .. },
+                ..
+            })
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_inline_fb_rejects_mismatched_typed_literal_input_pin()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut tags = TagTable::new();
+        tags.create_fb("Ton_1", ferrite_core::StandardFbKind::Ton);
+
+        let ld_bad_lit = LdProgram {
+            name: "fb_bad_typed_lit".to_string(),
+            comment: "".to_string(),
+            rungs: vec![LdRung {
+                id: "R1".to_string(),
+                comment: "".to_string(),
+                elements: vec![LdElement::InlineFb {
+                    instance: "Ton_1".to_string(),
+                    enable_pin: None,
+                    inputs: vec![("PT".to_string(), "BOOL#TRUE".to_string())],
+                    outputs: vec![],
+                }],
+                coils: vec![],
+            }],
+        };
+        assert!(matches!(
+            ld_bad_lit.validate(&tags),
+            Err(LdError::Ir {
+                source: IrError::TypeMismatch {
+                    expected: IecType::Time,
+                    actual: IecType::Bool,
+                    ..
+                },
                 ..
             })
         ));

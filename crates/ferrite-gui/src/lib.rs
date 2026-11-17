@@ -3608,4 +3608,144 @@ mod tests {
         let _ = fs::remove_dir_all(&temp_dir);
         Ok(())
     }
+
+    #[test]
+    fn test_load_project_resets_history_and_st_coalescing_state()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use iced::widget::text_editor::{Action, Edit};
+
+        let base = env::temp_dir().join(format!(
+            "ferrite_gui_load_reset_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let dir_a = base.join("proj_a");
+        let dir_b = base.join("proj_b");
+        if base.exists() {
+            let _ = fs::remove_dir_all(&base);
+        }
+
+        let proj_a = ferrite_project::Project::scaffold(&dir_a, "proj_a")?;
+        let mut proj_b = ferrite_project::Project::scaffold(&dir_b, "proj_b")?;
+        let b_st_orig = "PROGRAM b_math\n  x := 1;\nEND_PROGRAM\n";
+        proj_b.pous.insert(
+            "math_pid".to_string(),
+            PouSource::St(ferrite_lang_st::StProgram::parse("math_pid", b_st_orig)?),
+        );
+        proj_b.save(&dir_b)?;
+
+        let mut app = FerriteStudioApp::new(proj_a);
+
+        // Perform two rapid ST edits so st_coalesced_pou and last_edit_time are populated.
+        for ch in ['a', 'b'] {
+            let _ = app.update(Message::StEditorAction(
+                "math_pid".to_string(),
+                Action::Edit(Edit::Insert(ch)),
+            ));
+        }
+        assert!(app.st_coalesced_pou.is_some());
+        assert!(app.last_edit_time.is_some());
+
+        // Replace project via LoadProjectFromPath.
+        let _ = app.update(Message::LoadProjectFromPath(dir_b));
+        assert_eq!(app.project.manifest.name, "proj_b");
+        assert_eq!(app.last_committed_project, app.project);
+        assert!(
+            app.st_coalesced_pou.is_none(),
+            "st_coalesced_pou must be cleared on LoadProjectFromPath"
+        );
+        assert!(
+            app.last_edit_time.is_none(),
+            "last_edit_time must be cleared on LoadProjectFromPath"
+        );
+
+        // Immediately edit math_pid in proj_b within HISTORY_COALESCE and undo.
+        let _ = app.update(Message::StEditorAction(
+            "math_pid".to_string(),
+            Action::Edit(Edit::Insert('z')),
+        ));
+        assert!(app.can_undo(), "first edit in new project must be undoable");
+        app.undo();
+        assert_eq!(app.project.manifest.name, "proj_b");
+        let after_undo = match app.project.pous.get("math_pid") {
+            Some(PouSource::St(st)) => st.source.clone(),
+            _ => return Err("math_pid ST POU missing".into()),
+        };
+        assert_eq!(after_undo, b_st_orig);
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn test_import_plcopen_xml_resets_history_and_st_coalescing_state()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use iced::widget::text_editor::{Action, Edit};
+
+        let base = env::temp_dir().join(format!(
+            "ferrite_gui_import_reset_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let dir_a = base.join("proj_a");
+        let dir_b_src = base.join("proj_b_src");
+        let dir_b_import = base.join("proj_b_import");
+        if base.exists() {
+            let _ = fs::remove_dir_all(&base);
+        }
+
+        let proj_a = ferrite_project::Project::scaffold(&dir_a, "proj_a")?;
+        let mut proj_b = ferrite_project::Project::scaffold(&dir_b_src, "proj_b_xml")?;
+        let b_st_orig = "PROGRAM b_xml\n  y := 7;\nEND_PROGRAM\n";
+        proj_b.pous.insert(
+            "math_pid".to_string(),
+            PouSource::St(ferrite_lang_st::StProgram::parse("math_pid", b_st_orig)?),
+        );
+        let xml = proj_b.export_plcopen_xml()?;
+
+        let mut app = FerriteStudioApp::new(proj_a);
+
+        // Perform two rapid ST edits so st_coalesced_pou and last_edit_time are populated.
+        for ch in ['a', 'b'] {
+            let _ = app.update(Message::StEditorAction(
+                "math_pid".to_string(),
+                Action::Edit(Edit::Insert(ch)),
+            ));
+        }
+        assert!(app.st_coalesced_pou.is_some());
+        assert!(app.last_edit_time.is_some());
+
+        // Replace project via PLCopen XML import.
+        app.import_plcopen_xml_str(&xml, &dir_b_import);
+        assert_eq!(app.project.manifest.name, "proj_b_xml");
+        assert_eq!(
+            app.last_committed_project, app.project,
+            "last_committed_project must be reset on PLCopen import"
+        );
+        assert!(
+            app.st_coalesced_pou.is_none(),
+            "st_coalesced_pou must be cleared on PLCopen import"
+        );
+        assert!(
+            app.last_edit_time.is_none(),
+            "last_edit_time must be cleared on PLCopen import"
+        );
+
+        // Immediately edit math_pid in imported project within HISTORY_COALESCE and undo.
+        let _ = app.update(Message::StEditorAction(
+            "math_pid".to_string(),
+            Action::Edit(Edit::Insert('z')),
+        ));
+        assert!(app.can_undo(), "first edit in imported project must be undoable");
+        app.undo();
+        assert_eq!(
+            app.project.manifest.name, "proj_b_xml",
+            "undo must not revert to old project"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
 }

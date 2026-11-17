@@ -169,6 +169,70 @@ impl FerriteStudioApp {
         }
     }
 
+    fn install_loaded_project(&mut self, loaded: Project) -> Option<String> {
+        self.saved_pous = loaded.pous.clone();
+        self.saved_manifest = loaded.manifest.clone();
+        self.saved_global_tags = loaded.global_tags.clone();
+        self.saved_fb_instances = loaded.fb_instances.clone();
+        self.project = loaded;
+        self.modified = false;
+        self.clear_editor_selections();
+        self.st_contents.clear();
+        self.sync_st_contents();
+        crate::editor_symbols::clear_all_symbol_buffers();
+        let twin_err = match DigitalTwinWorkspace::load(&self.project.root_dir) {
+            Ok(ws) => {
+                self.digital_twin_workspace = ws;
+                self.digital_twin_load_failed = false;
+                None
+            }
+            Err(e) => {
+                self.digital_twin_workspace = DigitalTwinWorkspace::with_starter_plant();
+                self.digital_twin_load_failed = true;
+                Some(e.to_string())
+            }
+        };
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.last_committed_project = self.project.clone();
+        self.last_edit_time = None;
+        self.st_coalesced_pou = None;
+        self.active_tab = self
+            .project
+            .manifest
+            .pous
+            .first()
+            .map(|p| WorkspaceTab::Pou(p.name.clone()))
+            .unwrap_or(WorkspaceTab::SymbolsAndConfig);
+        self.runtime = None;
+        self.recompile_runtime();
+        twin_err
+    }
+
+    pub(crate) fn import_plcopen_xml_str(
+        &mut self,
+        xml_content: &str,
+        target_dir: &std::path::Path,
+    ) {
+        match Project::import_plcopen_xml(xml_content, target_dir) {
+            Ok(imported_project) => {
+                let p_name = imported_project.manifest.name.clone();
+                if let Some(e) = self.install_loaded_project(imported_project) {
+                    self.status_banner = format!("Failed to load digital twin: {e}");
+                } else {
+                    self.status_banner = format!(
+                        "Project '{}' successfully imported from PLCopen XML to {}",
+                        p_name,
+                        target_dir.display()
+                    );
+                }
+            }
+            Err(e) => {
+                self.status_banner = format!("PLCopen import failed: {e}");
+            }
+        }
+    }
+
     pub(crate) fn try_update_project(
         &mut self,
         message: Message,
@@ -461,43 +525,7 @@ impl FerriteStudioApp {
                 match Project::load(&path) {
                     Ok(loaded) => {
                         let p_name = loaded.manifest.name.clone();
-                        self.saved_pous = loaded.pous.clone();
-                        self.saved_manifest = loaded.manifest.clone();
-                        self.saved_global_tags = loaded.global_tags.clone();
-                        self.saved_fb_instances = loaded.fb_instances.clone();
-                        self.project = loaded;
-                        self.modified = false;
-                        self.clear_editor_selections();
-                        self.st_contents.clear();
-                        self.sync_st_contents();
-                        crate::editor_symbols::clear_all_symbol_buffers();
-                        let twin_res = DigitalTwinWorkspace::load(&self.project.root_dir);
-                        let twin_err = match twin_res {
-                            Ok(ws) => {
-                                self.digital_twin_workspace = ws;
-                                self.digital_twin_load_failed = false;
-                                None
-                            }
-                            Err(e) => {
-                                self.digital_twin_workspace =
-                                    DigitalTwinWorkspace::with_starter_plant();
-                                self.digital_twin_load_failed = true;
-                                Some(e)
-                            }
-                        };
-                        self.undo_stack.clear();
-                        self.redo_stack.clear();
-                        self.last_committed_project = self.project.clone();
-                        self.active_tab = self
-                            .project
-                            .manifest
-                            .pous
-                            .first()
-                            .map(|p| WorkspaceTab::Pou(p.name.clone()))
-                            .unwrap_or(WorkspaceTab::SymbolsAndConfig);
-                        self.runtime = None;
-                        self.recompile_runtime();
-                        if let Some(e) = twin_err {
+                        if let Some(e) = self.install_loaded_project(loaded) {
                             self.status_banner = format!("Failed to load digital twin: {e}");
                         } else {
                             self.status_banner = format!(
@@ -625,54 +653,7 @@ impl FerriteStudioApp {
                     if let Some(target_dir) = target_folder {
                         match std::fs::read_to_string(&xml_path) {
                             Ok(xml_content) => {
-                                match Project::import_plcopen_xml(&xml_content, &target_dir) {
-                                    Ok(imported_project) => {
-                                        let p_name = imported_project.manifest.name.clone();
-                                        self.saved_pous = imported_project.pous.clone();
-                                        self.saved_manifest = imported_project.manifest.clone();
-                                        self.saved_global_tags =
-                                            imported_project.global_tags.clone();
-                                        self.saved_fb_instances =
-                                            imported_project.fb_instances.clone();
-                                        self.project = imported_project;
-                                        self.modified = false;
-                                        self.clear_editor_selections();
-                                        self.st_contents.clear();
-                                        self.sync_st_contents();
-                                        crate::editor_symbols::clear_all_symbol_buffers();
-                                        let twin_res =
-                                            DigitalTwinWorkspace::load(&self.project.root_dir);
-                                        let twin_err = match twin_res {
-                                            Ok(ws) => {
-                                                self.digital_twin_workspace = ws;
-                                                self.digital_twin_load_failed = false;
-                                                None
-                                            }
-                                            Err(e) => {
-                                                self.digital_twin_workspace =
-                                                    DigitalTwinWorkspace::with_starter_plant();
-                                                self.digital_twin_load_failed = true;
-                                                Some(e)
-                                            }
-                                        };
-                                        self.undo_stack.clear();
-                                        self.redo_stack.clear();
-                                        self.recompile_runtime();
-                                        if let Some(e) = twin_err {
-                                            self.status_banner =
-                                                format!("Failed to load digital twin: {e}");
-                                        } else {
-                                            self.status_banner = format!(
-                                                "Project '{}' successfully imported from PLCopen XML to {}",
-                                                p_name,
-                                                target_dir.display()
-                                            );
-                                        }
-                                    }
-                                    Err(e) => {
-                                        self.status_banner = format!("PLCopen import failed: {e}");
-                                    }
-                                }
+                                self.import_plcopen_xml_str(&xml_content, &target_dir);
                             }
                             Err(e) => {
                                 self.status_banner = format!("Failed to read XML file: {e}");
