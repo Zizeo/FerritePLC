@@ -1,0 +1,53 @@
+name: Re-publish release
+
+# Rebuild and re-upload the assets of an existing tag. Never bumps, commits or
+# creates a tag: after a failed build, bumping again would silently skip the
+# version the tag already carries.
+#
+# Manual only. A `push: tags` trigger would race `release.yml`, which pushes the
+# tag itself before publishing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to rebuild and publish (for example v0.2.0)
+        required: true
+        type: string
+
+concurrency:
+  group: release-republish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build binaries
+    uses: ./.github/workflows/release-build.yml
+    with:
+      tag: ${{ inputs.tag }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload the assets
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" --title "FerritePLC $TAG" --generate-notes dist/*.zip
+          fi

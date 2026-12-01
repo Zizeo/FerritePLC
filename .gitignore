@@ -12,3 +12,7 @@ GEMINI.md
 NEW_UI.md
 # Cross-compilation toolchain build artifacts
 tools/pkgconfig-shim/*.pdb
+
+# Version helper (standalone crate built by CI)
+/tools/next-version/target
+/tools/next-version/Cargo.lock

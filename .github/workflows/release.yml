@@ -1,0 +1,125 @@
+name: Release
+
+# One release per `devel` → `main` merge. See docs/release-workflow.md.
+#
+# metadata → bump → build (matrix) → publish. The `bump` job is skipped when the
+# pushed commit carries `[skip release]`, which is how this workflow's own bump
+# commit avoids releasing itself.
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  metadata:
+    name: Derive version
+    runs-on: ubuntu-latest
+    outputs:
+      bump: ${{ steps.derive.outputs.bump }}
+      version: ${{ steps.derive.outputs.version }}
+      tag: ${{ steps.derive.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Require a devel-originated push
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin devel:refs/remotes/origin/devel
+          git rev-parse --verify origin/devel >/dev/null
+          if ! git merge-base --is-ancestor origin/devel HEAD; then
+            echo "::error::main is not up to date with origin/devel. Merge or push devel first, or add '[skip release]' to the pushed commit message."
+            exit 1
+          fi
+
+      - name: Build the version helper
+        run: cargo build --manifest-path tools/next-version/Cargo.toml --release
+
+      - name: Derive the next version
+        id: derive
+        run: |
+          set -euo pipefail
+          out="$(tools/next-version/target/release/ferrite-next-version --from-ref HEAD)"
+          echo "$out"
+          echo "bump=$(jq -r .bump <<<"$out")" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .version <<<"$out")" >> "$GITHUB_OUTPUT"
+          echo "tag=$(jq -r .tag <<<"$out")" >> "$GITHUB_OUTPUT"
+
+  bump:
+    name: Bump and tag
+    needs: metadata
+    if: needs.metadata.outputs.bump != 'none'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.derive.outputs.version }}
+      tag: ${{ steps.derive.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Build the version helper
+        run: cargo build --manifest-path tools/next-version/Cargo.toml --release
+
+      - name: Write the version and refresh the lockfile
+        id: derive
+        run: |
+          set -euo pipefail
+          out="$(tools/next-version/target/release/ferrite-next-version --from-ref HEAD --write Cargo.toml)"
+          echo "$out"
+          echo "version=$(jq -r .version <<<"$out")" >> "$GITHUB_OUTPUT"
+          echo "tag=$(jq -r .tag <<<"$out")" >> "$GITHUB_OUTPUT"
+          # The one deterministic lock refresh: resolves the new member versions
+          # without touching any dependency version.
+          cargo metadata --format-version 1 > /dev/null
+
+      - name: Commit and tag
+        env:
+          VERSION: ${{ steps.derive.outputs.version }}
+          TAG: ${{ steps.derive.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): ${TAG} [skip release]"
+          git tag -a "$TAG" -m "FerritePLC $VERSION"
+          git push origin HEAD:main
+          git push origin "$TAG"
+
+  build:
+    name: Build binaries
+    needs: bump
+    uses: ./.github/workflows/release-build.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: [bump, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.bump.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          gh release create "$TAG" --title "FerritePLC $TAG" --generate-notes dist/*.zip

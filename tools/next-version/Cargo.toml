@@ -1,0 +1,21 @@
+# Standalone tool: deliberately outside the main workspace so bumping the workspace
+# version can never influence the binary that computes it.
+[workspace]
+
+[package]
+name = "ferrite-next-version"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Derives the next FerritePLC release version from conventional commits."
+license = "MIT OR Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrite-next-version"
+path = "src/main.rs"
+
+[profile.release]
+strip = true

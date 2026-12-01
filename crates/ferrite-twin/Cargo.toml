@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 description = "2D Visual Digital Twin Plant Mimic & Interactive HMI Engine for FerritePLC"
+publish = false
 
 [dependencies]
 ferrite-core = { workspace = true }

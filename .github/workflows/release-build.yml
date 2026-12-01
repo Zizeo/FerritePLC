@@ -1,0 +1,87 @@
+name: Release build
+
+# Reusable build step shared by `release.yml` and `release-republish.yml` so the
+# artifact names and the strip/zip rules live in exactly one place.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build (checked out as the working tree)
+        required: true
+        type: string
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            pkg_config: ""
+          - os: ubuntu-latest
+            platform: linux-x64
+            pkg_config: /usr/bin/pkg-config
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libudev-dev libx11-dev libxcursor-dev libxrandr-dev \
+            libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            wayland-protocols libfontconfig-dev libfreetype-dev libegl-dev libgl-dev
+
+      - name: Build release binaries
+        env:
+          # .cargo/config.toml pins a Windows pkg-config shim for cross-compiling;
+          # point the Linux build at the real one instead.
+          PKG_CONFIG: ${{ matrix.pkg_config }}
+        run: cargo build --release -p ferrite-cli -p ferrite-gui
+
+      - name: Strip binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            rustup component add llvm-tools-preview
+            tool="$(find "$(rustc --print sysroot)/lib/rustlib" -name 'llvm-strip*' -type f | head -n1)"
+            if [[ -z "$tool" ]]; then
+              echo "::warning::llvm-strip not found; shipping unstripped binaries"
+            else
+              "$tool" -s target/release/ferrite.exe target/release/ferrite-gui.exe
+            fi
+          else
+            strip target/release/ferrite target/release/ferrite-gui
+          fi
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          Compress-Archive -Path target/release/ferrite.exe,target/release/ferrite-gui.exe `
+            -DestinationPath "ferrite-$env:TAG-windows-x64.zip"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          zip -j "ferrite-${TAG}-linux-x64.zip" target/release/ferrite target/release/ferrite-gui
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ferrite-${{ matrix.platform }}
+          path: ferrite-*.zip
+          if-no-files-found: error
