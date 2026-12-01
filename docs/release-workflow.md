@@ -133,11 +133,23 @@ so a binary can never come from a commit without the tag's version.
 `Cargo.toml` (comment-preserving, single line). Then
 `cargo metadata --format-version 1 > /dev/null` refreshes `Cargo.lock` — the one
 deterministic lock refresh (no `cargo update`).
-4. `git commit -am "chore(release): vX.Y.Z [skip release]"`, `git tag -a`, then one
-   `git push --atomic origin HEAD:main refs/tags/$TAG` (three attempts, 5s/10s/15s
-   backoff). Atomic matters: if GitHub refuses the tag, the bump commit is rolled
-   back too, so the run can simply be re-run instead of leaving a version bump on
-   `main` without its tag - which is exactly what happened on the first live run.
+4. `git commit -am "chore(release): vX.Y.Z [skip release]"`, then
+   `git push origin HEAD:main` (three attempts, 5s/10s/15s backoff).
+5. The tag is created **through the API**, not with `git push refs/tags/...`:
+
+   ```bash
+   gh api --method POST repos/$GITHUB_REPOSITORY/git/tags \
+     -f tag="$TAG" -f message="FerritePLC $VERSION" -f object="$SHA" -f type=commit
+   gh api --method POST repos/$GITHUB_REPOSITORY/git/refs \
+     -f ref="refs/tags/$TAG" -f sha="$TAG_OBJECT"
+   ```
+
+   The first live run had the remote reject the tag with no reason at all
+   (`! [remote rejected] v0.2.0 -> v0.2.0 (failed)`) *after* the branch push had
+   already succeeded, which left a version bump on `main` with no tag and no
+   release. Creating the ref server-side avoids the receive-pack path that refused
+   it, returns a real error if it fails, and is idempotent: an existing tag on the
+   same commit is accepted, an existing tag on another commit fails the run.
 
 The tag is created on the bump commit, so the commit that triggered the run is not
 the one carrying the version.

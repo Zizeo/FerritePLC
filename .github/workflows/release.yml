@@ -85,27 +85,64 @@ jobs:
           # without touching any dependency version.
           cargo metadata --format-version 1 > /dev/null
 
-      - name: Commit and tag
+      - name: Commit the bump
         env:
-          VERSION: ${{ steps.derive.outputs.version }}
           TAG: ${{ steps.derive.outputs.tag }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore(release): ${TAG} [skip release]"
-          git tag -a "$TAG" -m "FerritePLC $VERSION"
-          # One atomic push, with retries: if the tag is refused the branch is left
-          # untouched, so no version bump can end up without its tag and the run can
-          # simply be re-run instead of leaving a half-released main.
           for attempt in 1 2 3; do
-            if git push --atomic origin HEAD:main "refs/tags/$TAG"; then
+            if git push origin HEAD:main; then
               exit 0
             fi
             echo "::warning::push attempt $attempt failed; retrying"
             sleep $((attempt * 5))
           done
-          echo "::error::could not push the bump commit and the tag"
+          echo "::error::could not push the bump commit"
+          exit 1
+
+      # The tag is created through the API rather than `git push refs/tags/...`.
+      # The first live run had the remote reject the tag with no reason
+      # (`! [remote rejected] v0.2.0 -> v0.2.0 (failed)`) *after* the branch push
+      # had already succeeded, leaving a version bump on main without its tag.
+      # Creating the ref server-side avoids the receive-pack path that refused it
+      # and returns a real error message if it ever fails.
+      - name: Create the tag
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.derive.outputs.tag }}
+          VERSION: ${{ steps.derive.outputs.version }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          api="repos/${GITHUB_REPOSITORY}"
+
+          existing="$(git ls-remote origin "refs/tags/${TAG}^{}" | cut -f1)"
+          if [ -n "${existing}" ]; then
+            if [ "${existing}" != "${sha}" ]; then
+              echo "::error::tag ${TAG} already exists on ${existing}, not on the bump commit ${sha}"
+              exit 1
+            fi
+            echo "tag ${TAG} already points at ${sha}"
+            exit 0
+          fi
+
+          for attempt in 1 2 3; do
+            tag_object="$(gh api --method POST "${api}/git/tags" \
+              -f tag="${TAG}" -f message="FerritePLC ${VERSION}" \
+              -f object="${sha}" -f type=commit --jq .sha)"
+            if gh api --method POST "${api}/git/refs" \
+              -f ref="refs/tags/${TAG}" -f sha="${tag_object}" > /dev/null; then
+              echo "created annotated tag ${TAG} on ${sha}"
+              git fetch --tags --force origin
+              exit 0
+            fi
+            echo "::warning::tag creation attempt $attempt failed; retrying"
+            sleep $((attempt * 5))
+          done
+          echo "::error::could not create tag ${TAG}; main is bumped, create it with: gh api --method POST ${api}/git/refs -f ref=refs/tags/${TAG} -f sha=${sha}"
           exit 1
 
   build:
