@@ -29,14 +29,20 @@ fn main() {
         Some(dir) => dir,
         None => return,
     };
-    let target_dir = out_dir
+    // `<target>[/<triple>]/<profile>/build/<pkg>-<hash>/out`. The directory named
+    // `build` is the reliable marker: an explicit `--target` inserts a level, so plain
+    // ancestor counting resolves to `.../<triple>` there (it did on the Windows
+    // runner, which embedded the placeholder instead of the application).
+    let profile_dir = out_dir
         .ancestors()
-        .nth(3)
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .and_then(Path::parent)
         .map(Path::to_path_buf)
+        .or_else(|| out_dir.ancestors().nth(3).map(Path::to_path_buf))
         .unwrap_or_else(|| out_dir.clone());
 
     let payload_out = out_dir.join("app-payload.bin");
-    match locate_application(&target_dir) {
+    match locate_application(&profile_dir) {
         Some(app) => {
             println!("cargo:rerun-if-changed={}", app.display());
             copy_if_changed(&app, &payload_out);
@@ -48,7 +54,7 @@ fn main() {
         None => {
             // Watch the profile directory so a later `cargo build` picks the payload up
             // once the application exists.
-            println!("cargo:rerun-if-changed={}", target_dir.display());
+            println!("cargo:rerun-if-changed={}", profile_dir.display());
             let stub = format!(
                 "{STUB_MARKER}: FerritePLC.exe was not built before this crate.\n\
 Build the application first, or ship it next to this installer:\n\
@@ -57,10 +63,11 @@ cargo build --release -p ferrite-installer\n"
             );
             let _ = std::fs::write(&payload_out, stub);
             println!(
-                "cargo:warning=FerritePLC.exe not found in {}: the installer will look for a copy \
-next to itself at run time. Build it first for a self-contained installer: \
-cargo build --release -p ferrite-gui",
-                target_dir.display()
+                "cargo:warning=FerritePLC.exe not found in {} (OUT_DIR={}): the installer will \
+look for a copy next to itself at run time. Build it first for a self-contained \
+installer: cargo build --release -p ferrite-gui",
+                profile_dir.display(),
+                out_dir.display()
             );
         }
     }
