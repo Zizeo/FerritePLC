@@ -5,8 +5,9 @@ publishes in one workflow, and a `v*` tag push is the only re-publish path.
 
 ## Intent
 
-Every merge from `devel` into `main` is a release of two binaries (`ferrite`,
-`ferrite-gui`) for Windows x64 and Linux x64. The workflow derives the next version
+Every merge from `devel` into `main` is a release of three binaries (`ferrite`,
+`FerritePLC` and, on Windows, `FerritePLC-Installer`) for Windows x64 and Linux
+x64. The workflow derives the next version
 from conventional commits, commits the bump, tags it, builds, and publishes a GitHub
 Release — no human step unless someone wants to override the number or hold a merge
 back.
@@ -43,9 +44,11 @@ back.
 - All 14 member crates use `version.workspace = true`; the only literal is
   `Cargo.toml:26`. Editing it propagates at manifest read — no per-crate edit.
 - `.cargo/config.toml` sets `PKG_CONFIG` to a **Windows** shim and a musl linker config
-  unconditionally, so the Linux CI job must clear `PKG_CONFIG` before building.
-- `cargo build --workspace --bins` ignores `default-members`, so the release build
-  selects packages explicitly: `-p ferrite-cli -p ferrite-gui`.
+  unconditionally, so the Linux CI job overrides it with `/usr/bin/pkg-config`.
+- `default-members` lists `ferrite-cli`, `ferrite-gui` and `ferrite-installer`, so a
+  bare `cargo build --release` produces every shippable binary; Cargo does not order
+  them, so the release build still selects packages explicitly and links the
+  installer last (`-p ferrite-cli -p ferrite-gui`, then `-p ferrite-installer`).
 - `[profile.release]` has no `strip`; `RELEASE_NOTES.md` promises stripped binaries, so
   CI strips after building rather than changing the local profile.
 
@@ -130,8 +133,11 @@ so a binary can never come from a commit without the tag's version.
 `Cargo.toml` (comment-preserving, single line). Then
 `cargo metadata --format-version 1 > /dev/null` refreshes `Cargo.lock` — the one
 deterministic lock refresh (no `cargo update`).
-4. `git commit -am "chore(release): vX.Y.Z [skip release]"`, `git tag -a`, push the
-branch and the tag with the same token.
+4. `git commit -am "chore(release): vX.Y.Z [skip release]"`, `git tag -a`, then one
+   `git push --atomic origin HEAD:main refs/tags/$TAG` (three attempts, 5s/10s/15s
+   backoff). Atomic matters: if GitHub refuses the tag, the bump commit is rolled
+   back too, so the run can simply be re-run instead of leaving a version bump on
+   `main` without its tag - which is exactly what happened on the first live run.
 
 The tag is created on the bump commit, so the commit that triggered the run is not
 the one carrying the version.
@@ -139,17 +145,21 @@ the one carrying the version.
 `build` (`needs: bump`, `uses: ./.github/workflows/release-build.yml`):
 
 - One matrix entry per platform, both checking out `ref: needs.bump.outputs.tag`.
-- Windows (`windows-latest`): `cargo build --release -p ferrite-cli -p ferrite-gui`.
-- Linux (`ubuntu-latest`): apt-install `pkg-config libudev-dev libx11-dev
-libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev
-libwayland-dev wayland-protocols libfontconfig-dev libfreetype-dev libegl-dev
-libgl-dev`, then `PKG_CONFIG=/usr/bin/pkg-config cargo build --release -p ferrite-cli
--p ferrite-gui` (overriding the shim path from `.cargo/config.toml` with the real
-pkg-config; clearing it to an empty string is harder to reason about).
-- Strip the four binaries (`strip` on Linux, `llvm-strip` from the Rust toolchain's
-`llvm-tools-preview` component on Windows), then zip per platform:
-`ferrite-vX.Y.Z-windows-x64.zip`, `ferrite-vX.Y.Z-linux-x64.zip`, uploaded as
-artifacts.
+- Both platforms run `cargo build --release -p ferrite-cli -p ferrite-gui`; Linux
+  apt-installs `pkg-config libudev-dev libx11-dev libxcursor-dev libxrandr-dev
+  libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols
+  libfontconfig-dev libfreetype-dev libegl-dev libgl-dev` and sets
+  `PKG_CONFIG=/usr/bin/pkg-config` (overriding the shim path from
+  `.cargo/config.toml` with the real pkg-config; clearing it to an empty string is
+  harder to reason about).
+- Windows then builds `-p ferrite-installer` in a **second step**: the installer
+  embeds `target/release/FerritePLC.exe` with `include_bytes!`, so the application
+  must exist before the installer is linked.
+- Strip the binaries (`strip` on Linux, `llvm-strip` from the Rust toolchain's
+  `llvm-tools-preview` component on Windows), then zip per platform:
+  `ferrite-vX.Y.Z-windows-x64.zip` (`ferrite.exe`, `FerritePLC.exe`,
+  `FerritePLC-Installer.exe`), `ferrite-vX.Y.Z-linux-x64.zip` (`ferrite`,
+  `FerritePLC`), uploaded as artifacts.
 
 `publish` (`needs: [bump, build]`) downloads both artifacts and runs
 `gh release create "$TAG" --generate-notes dist/*.zip`.
@@ -168,6 +178,28 @@ Release is missing). No bump, no commit, no new tag. This is the only re-run pat
 A `push: tags: ['v*']` trigger was considered and dropped: `release.yml` pushes the
 tag itself, so every normal release would start a second full build racing the first
 to create the same Release. Manual dispatch is the whole human path.
+
+## Windows installer artifact
+
+`crates/ferrite-installer` produces `FerritePLC-Installer.exe`, a console program that
+installs `FerritePLC.exe` into `C:\Program Files\FerritePLC`, sets the system
+`FERRITEPLC_HOME` variable, appends that directory to the system `Path` (skipped when
+already present, case-insensitive, `;`-separated) and drops `FerritePLC.lnk` on the
+public desktop.
+
+- **Elevation:** `build.rs` passes `/MANIFESTUAC:level='requireAdministrator'` to the
+  linker, so Windows prompts for UAC as soon as the installer starts. The link
+  arguments are scoped to the binary target (`test = false` on `[[bin]]`), which keeps
+  `cargo test` runnable without an elevation prompt.
+- **Payload:** `build.rs` copies `target/<profile>/FerritePLC.exe` into `OUT_DIR` and
+  the binary embeds it with `include_bytes!`. Cargo does not order two independent
+  binaries, so `scripts/build-release.ps1` builds the application first and the CI
+  release job does the same in a second step. When the file is missing the build
+  embeds a placeholder and the installer falls back to the `FerritePLC.exe` next to
+  itself at run time.
+- **Application:** `FerritePLC.exe` carries no `requestedExecutionLevel` at all, so it
+  starts without a UAC prompt (verified: neither `requireAdministrator` nor
+  `asInvoker` appears in the linked binary).
 
 ## Also fixed as part of this change
 

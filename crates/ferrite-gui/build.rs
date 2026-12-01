@@ -24,7 +24,7 @@ fn main() {
             }
             res.set("FileDescription", "FerritePLC Studio — Industrial PLC IDE & Simulator");
             res.set("ProductName", "FerritePLC Studio");
-            res.set("OriginalFilename", "ferrite-gui.exe");
+            res.set("OriginalFilename", "FerritePLC.exe");
             if let Err(e) = res.compile() {
                 eprintln!("cargo:warning=Failed to compile Windows resource: {e}");
             }

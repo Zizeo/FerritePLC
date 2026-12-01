@@ -15,8 +15,13 @@ members = [
     "crates/ferrite-twin",
     "crates/ferrite-gui",
     "crates/ferrite-cli",
+    "crates/ferrite-installer",
 ]
-default-members = ["crates/ferrite-cli"]
+# A bare `cargo build --release` must produce every shippable binary. Cargo does not
+# order the two application crates, so `FerritePLC-Installer` may be linked before the
+# application exists; `scripts/build-release.ps1` builds them in order for a
+# self-contained installer.
+default-members = ["crates/ferrite-cli", "crates/ferrite-gui", "crates/ferrite-installer"]
 
 [profile.release]
 # PLC runtime: silent integer wrap redirected physical outputs (see REVIEW_REPORT.md CR-1/I-1).
@@ -57,6 +62,10 @@ rfd = "0.15"
 quick-xml = { version = "0.37", features = ["serialize"] }
 winresource = "0.1"
 rust-i18n = "4.2"
+
+# Installer-only, Windows-only dependencies.
+winreg = "0.55"
+mslnk = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -10,7 +10,7 @@ name = "ferrite_gui"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ferrite-gui"
+name = "FerritePLC"
 path = "src/main.rs"
 
 [lints]

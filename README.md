@@ -113,7 +113,23 @@ my_automation_plant/
 ### Prerequisites
 - Rust toolchain supporting **Rust 2024 Edition** (`cargo`, `rustc`).
 
-### Launching the Graphical Studio (`ferrite-gui`)
+### Building release binaries
+```bash
+cargo build --release -p ferrite-gui        # target/release/FerritePLC.exe
+cargo build --release -p ferrite-installer  # embeds it: FerritePLC-Installer.exe
+```
+A bare `cargo build --release` builds all three binaries (`ferrite`, `FerritePLC`,
+`FerritePLC-Installer`), but Cargo does not order two independent binaries, so the
+installer may be linked before `FerritePLC.exe` exists. Use
+`pwsh -File scripts/build-release.ps1` (`-Zip` for a packaged archive) to get a
+self-contained installer, or run `cargo build --release` twice.
+
+`FerritePLC-Installer.exe` requests administrator rights (UAC). It installs to
+`C:\Program Files\FerritePLC`, sets `FERRITEPLC_HOME`, appends that directory to the
+system `Path` and creates a desktop shortcut. See
+[`docs/release-workflow.md`](docs/release-workflow.md#windows-installer-artifact).
+
+### Launching the Graphical Studio (`FerritePLC`)
 Launch the desktop IDE & live PLC simulator:
 
 ```bash
@@ -122,8 +138,7 @@ cargo run -p ferrite-gui
 cargo run -p ferrite-cli -- gui examples/thermal_batch_plant
 ```
 
-Inside **FerritePLC Studio**:
-- Edit **Ladder**, **Grafcet (SFC)**, **Structured Text (ST)**, and **Function Block Diagram (FBD)** POUs directly on the interactive canvas.
+Inside **FerritePLC Studio**:- Edit **Ladder**, **Grafcet (SFC)**, **Structured Text (ST)**, and **Function Block Diagram (FBD)** POUs directly on the interactive canvas.
 - Detach side panels (**POU Explorer**, **Tag Watch & Force Table**, **Scenarios & Diagnostics**) into independent native OS windows (`⧉`) that can be moved across monitors, and re-attach them (`↙`) anytime.
 - Save and load projects using native OS File Explorer dialogs.
 - Run live continuous scans (`Run`), single-step scans (`Step 1 Scan`), toggle input stimuli, or force tags in real time.

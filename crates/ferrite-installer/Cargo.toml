@@ -1,0 +1,31 @@
+[package]
+name = "ferrite-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Standalone Windows installer for FerritePLC (requests UAC elevation)"
+
+[lib]
+name = "ferrite_installer"
+path = "src/lib.rs"
+[[bin]]
+name = "FerritePLC-Installer"
+path = "src/main.rs"
+# The binary embeds a `requireAdministrator` manifest, so running its test
+# harness would fail with OS error 740. All tests live in the library.
+test = false
+bench = false
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+mslnk.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true

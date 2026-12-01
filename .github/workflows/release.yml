@@ -95,8 +95,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore(release): ${TAG} [skip release]"
           git tag -a "$TAG" -m "FerritePLC $VERSION"
-          git push origin HEAD:main
-          git push origin "$TAG"
+          # One atomic push, with retries: if the tag is refused the branch is left
+          # untouched, so no version bump can end up without its tag and the run can
+          # simply be re-run instead of leaving a half-released main.
+          for attempt in 1 2 3; do
+            if git push --atomic origin HEAD:main "refs/tags/$TAG"; then
+              exit 0
+            fi
+            echo "::warning::push attempt $attempt failed; retrying"
+            sleep $((attempt * 5))
+          done
+          echo "::error::could not push the bump commit and the tag"
+          exit 1
 
   build:
     name: Build binaries

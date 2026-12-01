@@ -47,20 +47,30 @@ jobs:
           PKG_CONFIG: ${{ matrix.pkg_config }}
         run: cargo build --release -p ferrite-cli -p ferrite-gui
 
+      # FerritePLC-Installer embeds FerritePLC.exe with include_bytes!, so it is built
+      # in a second step, after the application exists. Windows only: the installer
+      # writes to Program Files and HKLM.
+      - name: Build the installer (Windows)
+        if: runner.os == 'Windows'
+        env:
+          PKG_CONFIG: ${{ matrix.pkg_config }}
+        run: cargo build --release -p ferrite-installer
+
       - name: Strip binaries
         shell: bash
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == "Windows" ]]; then
+            binaries=(target/release/ferrite.exe target/release/FerritePLC.exe)
             rustup component add llvm-tools-preview
             tool="$(find "$(rustc --print sysroot)/lib/rustlib" -name 'llvm-strip*' -type f | head -n1)"
             if [[ -z "$tool" ]]; then
               echo "::warning::llvm-strip not found; shipping unstripped binaries"
             else
-              "$tool" -s target/release/ferrite.exe target/release/ferrite-gui.exe
+              "$tool" -s "${binaries[@]}" target/release/FerritePLC-Installer.exe
             fi
           else
-            strip target/release/ferrite target/release/ferrite-gui
+            strip target/release/ferrite target/release/FerritePLC
           fi
 
       - name: Package (Windows)
@@ -69,7 +79,8 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          Compress-Archive -Path target/release/ferrite.exe,target/release/ferrite-gui.exe `
+          Compress-Archive -Path target/release/ferrite.exe,target/release/FerritePLC.exe,`
+            target/release/FerritePLC-Installer.exe `
             -DestinationPath "ferrite-$env:TAG-windows-x64.zip"
 
       - name: Package (Linux)
@@ -78,7 +89,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          zip -j "ferrite-${TAG}-linux-x64.zip" target/release/ferrite target/release/ferrite-gui
+          zip -j "ferrite-${TAG}-linux-x64.zip" target/release/ferrite target/release/FerritePLC
 
       - uses: actions/upload-artifact@v4
         with:
