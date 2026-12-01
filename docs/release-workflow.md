@@ -173,8 +173,12 @@ the one carrying the version.
   `FerritePLC-Installer.exe`), `ferrite-vX.Y.Z-linux-x64.zip` (`ferrite`,
   `FerritePLC`), uploaded as artifacts.
 
-`publish` (`needs: [bump, build]`) downloads both artifacts and runs
-`gh release create "$TAG" --generate-notes dist/*.zip`.
+`publish` (`needs: [bump, build]`) checks out the repository (needed by
+`--generate-notes`, which reads the previous tags from the local clone), downloads
+both artifacts and runs
+`gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes`
+`dist/*.zip`. Without the checkout the first release of `v0.3.0` failed with
+`fatal: not a git repository`.
 
 The build lives in `release-build.yml` (`on: workflow_call`) so the artifact names,
 dependency list and strip/zip rules exist once and the re-publish workflow cannot
