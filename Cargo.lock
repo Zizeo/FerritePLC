@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-installer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mslnk",
  "thiserror 2.0.21",

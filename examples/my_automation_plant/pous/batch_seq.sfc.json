@@ -21,7 +21,10 @@
       "grid_pos": [
         340,
         40
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "1",
@@ -42,7 +45,10 @@
       "grid_pos": [
         60,
         260
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "2",
@@ -57,13 +63,16 @@
         {
           "qualifier": "L",
           "target": "Agitator_Fast",
-          "duration": "T#150ms"
+          "duration": "T#2500ms"
         }
       ],
       "grid_pos": [
         620,
         260
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "3",
@@ -73,7 +82,10 @@
       "grid_pos": [
         340,
         480
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "4",
@@ -94,7 +106,10 @@
       "grid_pos": [
         60,
         700
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "5",
@@ -109,13 +124,16 @@
         {
           "qualifier": "D",
           "target": "Agitator_Slow",
-          "duration": "T#100ms"
+          "duration": "T#1500ms"
         }
       ],
       "grid_pos": [
         620,
         700
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "6",
@@ -131,7 +149,10 @@
       "grid_pos": [
         340,
         920
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     }
   ],
   "transitions": [
@@ -144,7 +165,7 @@
         "1",
         "2"
       ],
-      "receptivity": "Permissive_OK AND (Start_Pulse OR Start_Button)",
+      "receptivity": "Permissive_OK AND (Start_Pulse OR (Start_Button AND X0.t >= T#5s))",
       "convergence": "and",
       "divergence": "and",
       "grid_pos": [
@@ -161,7 +182,7 @@
       "to_steps": [
         "3"
       ],
-      "receptivity": "Tank_Level >= 50 AND Reagent_Ready",
+      "receptivity": "Tank_Level >= 80 AND Reagent_Ready",
       "convergence": "and",
       "divergence": "and",
       "grid_pos": [
@@ -177,7 +198,7 @@
       "to_steps": [
         "4"
       ],
-      "receptivity": "Fast_Recipe_Mode AND Permissive_OK",
+      "receptivity": "Fast_Recipe_Mode AND Permissive_OK AND X3.t >= T#5s",
       "convergence": "and",
       "divergence": "or",
       "grid_pos": [
@@ -193,7 +214,7 @@
       "to_steps": [
         "5"
       ],
-      "receptivity": "NOT Fast_Recipe_Mode AND Permissive_OK",
+      "receptivity": "NOT Fast_Recipe_Mode AND Permissive_OK AND X3.t >= T#5s",
       "convergence": "and",
       "divergence": "or",
       "grid_pos": [
@@ -241,7 +262,7 @@
       "to_steps": [
         "0"
       ],
-      "receptivity": "cip_clean.X2.state OR NOT Permissive_OK",
+      "receptivity": "(cip_clean.X2.state AND cip_clean.X2.t >= T#5s) OR NOT Permissive_OK",
       "convergence": "and",
       "divergence": "and",
       "grid_pos": [

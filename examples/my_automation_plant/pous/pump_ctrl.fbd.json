@@ -1,11 +1,55 @@
 {
   "name": "pump_ctrl",
-  "comment": "Pump activation, CIP header OR gate, and temperature/level comparators",
+  "comment": "PID_MIXED temperature controller, pump activation, CIP header OR gate, and safety comparators",
   "composites": [],
   "blocks": [
     {
+      "id": "Temp_PID",
+      "op": "STANDARD_FB",
+      "instance": "Temp_PID",
+      "fb_type": "PID_MIXED",
+      "grid_pos": [
+        60,
+        40
+      ],
+      "inputs": {
+        "EN": {
+          "kind": "value",
+          "expr": "Heater_On"
+        },
+        "PV": {
+          "kind": "value",
+          "expr": "Tank_Temp"
+        },
+        "TI": {
+          "kind": "value",
+          "expr": "4.0"
+        },
+        "SP": {
+          "kind": "value",
+          "expr": "Target_Temp"
+        },
+        "TD": {
+          "kind": "value",
+          "expr": "0.4"
+        },
+        "KP": {
+          "kind": "value",
+          "expr": "2.5"
+        }
+      },
+      "outputs": {
+        "ERR": "Temp_Error",
+        "OUT": "Heater_Power"
+      }
+    },
+    {
       "id": "Blk_Pump_Gate",
       "op": "AND",
+      "grid_pos": [
+        380,
+        40
+      ],
       "inputs": {
         "IN1": {
           "kind": "value",
@@ -23,15 +67,19 @@
     {
       "id": "Blk_CIP_Header",
       "op": "OR",
+      "grid_pos": [
+        680,
+        60
+      ],
       "inputs": {
-        "IN2": {
-          "kind": "value",
-          "expr": "CIP_Pump"
-        },
         "IN1": {
           "kind": "link",
           "from_block": "Blk_Pump_Gate",
           "from_pin": "OUT"
+        },
+        "IN2": {
+          "kind": "value",
+          "expr": "CIP_Pump"
         }
       },
       "outputs": {
@@ -41,6 +89,10 @@
     {
       "id": "Blk_Temp_Comparator",
       "op": "GT",
+      "grid_pos": [
+        380,
+        180
+      ],
       "inputs": {
         "IN1": {
           "kind": "value",
@@ -58,6 +110,10 @@
     {
       "id": "Blk_Level_Guard",
       "op": "GE",
+      "grid_pos": [
+        380,
+        300
+      ],
       "inputs": {
         "IN2": {
           "kind": "value",

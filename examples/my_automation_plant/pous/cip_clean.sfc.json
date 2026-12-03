@@ -10,7 +10,10 @@
       "grid_pos": [
         60,
         40
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "1",
@@ -31,7 +34,10 @@
       "grid_pos": [
         60,
         260
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     },
     {
       "id": "2",
@@ -47,7 +53,10 @@
       "grid_pos": [
         60,
         480
-      ]
+      ],
+      "max_duration": null,
+      "macro_body": [],
+      "macro_sfc": null
     }
   ],
   "transitions": [
@@ -75,7 +84,7 @@
       "to_steps": [
         "2"
       ],
-      "receptivity": "Tank_Level = 0",
+      "receptivity": "Tank_Level = 0 AND X1.t >= T#5s",
       "convergence": "and",
       "divergence": "and",
       "grid_pos": [

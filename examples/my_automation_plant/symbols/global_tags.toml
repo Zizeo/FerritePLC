@@ -230,3 +230,27 @@ initial_value = 25.0
 read_only_outside_sfc = false
 retain = false
 comment = "Process fluid temperature in Celsius"
+
+[[tags]]
+name = "Target_Temp"
+data_type = "REAL"
+initial_value = 65.0
+read_only_outside_sfc = false
+retain = false
+comment = "PID temperature setpoint in Celsius"
+
+[[tags]]
+name = "Heater_Power"
+data_type = "REAL"
+initial_value = 0.0
+read_only_outside_sfc = false
+retain = false
+comment = "PID_MIXED heater control output (0.0 to 100.0 %)"
+
+[[tags]]
+name = "Temp_Error"
+data_type = "REAL"
+initial_value = 0.0
+read_only_outside_sfc = false
+retain = false
+comment = "PID_MIXED temperature tracking error (SP - PV)"

@@ -1,114 +1,153 @@
 [[scenarios]]
-name = "complex_parallel_and_or_cross_sfc_cycle"
-description = "Verifies LD edges (|P|/|N|) -> SFC AND/OR Divergence & Convergence -> Cross-SFC CIP sequence -> ST & FBD"
-total_scans = 8
+name = "slow_batch_pid_and_cip_cycle"
+description = "Verifies LD safety -> ~5s SFC phases -> FBD PID_MIXED slow thermal cure -> gradual drain & CIP"
+total_scans = 530
 
 [[scenarios.steps]]
 scan = 1
 description = "Scan 1: Safety interlocks healthy -> Permissive_OK, batch_seq.X0 & cip_clean.X0 initialized"
 
 [scenarios.steps.set]
-EStop_OK = true
-Fast_Recipe_Mode = true
+Fast_Recipe_Mode = false
 Stop_Button = true
 Guard_Door_Closed = true
+EStop_OK = true
 
 [scenarios.steps.expect]
-Permissive_OK = true
 "cip_clean.X0.state" = true
 "batch_seq.X0.state" = true
+Permissive_OK = true
 
 [[scenarios.steps]]
 scan = 2
-description = "Scan 2: Start_Button rising edge |P| -> T1_AndDiv splits into parallel Step 1 (Water) & Step 2 (Reagent)"
+description = "Scan 2: Start_Button rising edge |P| -> T1_AndDiv splits into parallel Step 1 (Fill) & Step 2 (Dose)"
 
 [scenarios.steps.set]
 Start_Button = true
 
 [scenarios.steps.expect]
-Batch_Count = 1
-"batch_seq.X2.state" = true
-Fill_Valve = true
-Cycle_Latched = true
-Main_Header_Active = true
-"batch_seq.X1.state" = true
-Tank_Level = 25
-Start_Pulse = true
-Reagent_Ready = true
-Pump_Active = true
 Dosing_Valve = true
+Reagent_Ready = false
+Batch_Count = 1
+Start_Pulse = true
+Main_Header_Active = true
+Cycle_Latched = true
+"batch_seq.X2.state" = true
+Tank_Level = 1
+Fill_Valve = true
+"batch_seq.X1.state" = true
+Pump_Active = true
+Agitator_Fast = true
 
 [[scenarios.steps]]
 scan = 3
-description = "Scan 3: Start_Pulse clears after 1 scan while Cycle_Latched stays SET; Tank_Level reaches 50%"
+description = "Scan 3: Start_Pulse clears after 1 scan while Cycle_Latched stays SET; Tank_Level fills slowly"
 
 [scenarios.steps.set]
 Start_Button = false
 
 [scenarios.steps.expect]
 Cycle_Latched = true
-Tank_Level = 50
 Start_Pulse = false
+Tank_Level = 2
 
 [[scenarios.steps]]
-scan = 4
-description = "Scan 4: T2_AndConv synchronizes Step 1 & Step 2 into Step 3 (Recipe Selection)"
+scan = 60
+description = "Scan 60 (~2.9s): Fill & dose still active; Agitator_Fast L#2500ms has expired"
 
 [scenarios.steps.set]
 
 [scenarios.steps.expect]
-"batch_seq.X2.state" = false
-"batch_seq.X1.state" = false
-Fill_Valve = false
+Reagent_Ready = false
+"batch_seq.X1.state" = true
+"batch_seq.X2.state" = true
+Tank_Level = 59
+Agitator_Fast = false
+
+[[scenarios.steps]]
+scan = 101
+description = "Scan 101 (5.0s): Fill_Timer completes -> Reagent_Ready becomes TRUE with Tank_Level = 80"
+
+[scenarios.steps.set]
+
+[scenarios.steps.expect]
+Tank_Level = 80
+Reagent_Ready = true
+
+[[scenarios.steps]]
+scan = 103
+description = "Scan 103 (~5.0s): T2_AndConv synchronizes Step 1 & Step 2 into Step 3 (Step_Recipe_Select)"
+
+[scenarios.steps.set]
+
+[scenarios.steps.expect]
 "batch_seq.X3.state" = true
+Tank_Level = 80
+"batch_seq.X2.state" = false
+Fill_Valve = false
+Reagent_Ready = false
+"batch_seq.X1.state" = false
 
 [[scenarios.steps]]
-scan = 5
-description = "Scan 5: T3_Or_Fast (OR Divergence) selects Step 4 (Alt_Fast_Mix) based on Fast_Recipe_Mode"
+scan = 205
+description = "Scan 205 (~5.0s in X3): T4_Or_Slow selects Step 5 (Alt_Slow_Cure) and enables FBD Temp_PID"
 
 [scenarios.steps.set]
 
 [scenarios.steps.expect]
-"batch_seq.X4.state" = true
-Mix_Done = true
-Tank_Temp = 45.0
-"batch_seq.X5.state" = false
+"batch_seq.X5.state" = true
 Heater_On = true
+"batch_seq.X3.state" = false
 
 [[scenarios.steps]]
-scan = 6
-description = "Scan 6: T5a_Merge_Fast / T5b_Merge_Slow (OR Convergence) merges into Step 6 -> triggers subordinate cip_clean.X1 via cross-SFC transition"
+scan = 250
+description = "Scan 250 (~2.4s into Step 5): Slow thermal ramp active; delayed Agitator_Slow D#1500ms is running"
 
 [scenarios.steps.set]
 
 [scenarios.steps.expect]
-"batch_seq.X6.state" = true
-CIP_Pump = true
-Tank_Level = 0
+Heater_On = true
+"batch_seq.X5.state" = true
+Agitator_Slow = true
+Mix_Done = false
+
+[[scenarios.steps]]
+scan = 320
+description = "Scan 320 (~5.2s PID heating): Tank_Temp >= 60C merges into Step 6 & triggers cip_clean.X1"
+
+[scenarios.steps.set]
+
+[scenarios.steps.expect]
 Main_Header_Active = true
 "cip_clean.X1.state" = true
+CIP_Pump = true
 Sanitizer_Valve = true
+Drain_Valve = true
+"batch_seq.X6.state" = true
 
 [[scenarios.steps]]
-scan = 7
-description = "Scan 7: cip_clean advances to X2 (CIP_Complete); Stop_Button falling edge |N| unlatches Cycle_Latched"
+scan = 425
+description = "Scan 425 (~5.0s in cip_clean.X1): Tank drained to 0 -> cip_clean advances to X2 (CIP_Complete)"
+
+[scenarios.steps.set]
+
+[scenarios.steps.expect]
+Sanitize_Count = 1
+"batch_seq.X6.state" = true
+"cip_clean.X2.state" = true
+Tank_Level = 0
+
+[[scenarios.steps]]
+scan = 530
+description = "Scan 530 (~5.0s in cip_clean.X2): batch_seq returns to X0, resets cip_clean.X0, Stop_Button |N| unlatches Cycle_Latched"
 
 [scenarios.steps.set]
 Stop_Button = false
 
 [scenarios.steps.expect]
-"cip_clean.X2.state" = true
-Cycle_Latched = false
-Sanitize_Count = 1
-
-[[scenarios.steps]]
-scan = 8
-description = "Scan 8: batch_seq sees cip_clean.X2.state -> returns to X0 and resets cip_clean to X0 via S/R actions"
-
-[scenarios.steps.set]
-
-[scenarios.steps.expect]
-"cip_clean.X0.state" = true
-"batch_seq.X0.state" = true
-CIP_Pump = false
 Main_Header_Active = false
+Cycle_Latched = false
+"cip_clean.X0.state" = true
+CIP_Pump = false
+Tank_Level = 0
+"batch_seq.X0.state" = true

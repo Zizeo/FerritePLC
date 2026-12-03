@@ -565,7 +565,7 @@ impl<'a> SfcCanvasProgram<'a> {
 
     pub fn step_width(&self, step: &SfcStep) -> f32 {
         let name_len = step.name.len().max(6);
-        (name_len as f32 * 7.5 + 80.0).clamp(200.0, 320.0)
+        (name_len as f32 * 7.5 + 80.0).clamp(STEP_WIDTH, 320.0)
     }
 
     pub fn step_name_rect(&self, step: &SfcStep, state: &SfcCanvasState) -> Rectangle {
@@ -598,6 +598,46 @@ impl<'a> SfcCanvasProgram<'a> {
             width: 40.0,
             height: 18.0,
         }
+    }
+
+    /// Computes `(timer_rect, timer_text)` for the step header timer so it always fits
+    /// between the step ID and the `[+ Act]` button (or error/tree badge when present).
+    pub fn step_timer_layout(
+        &self,
+        step: &SfcStep,
+        state: &SfcCanvasState,
+        active: bool,
+        elapsed_ms: u64,
+        has_right_badge: bool,
+    ) -> (Rectangle, String) {
+        let (_, y) = self.step_pos(step, state);
+        let k_rect = self.step_kind_badge_rect(step, state);
+        let add_rect = self.step_add_action_rect(step, state);
+        let num_id = step.id.trim_start_matches(['X', 'x']);
+        let display_id = format!("X{num_id}");
+        let id_w = (display_id.len() as f32) * 8.0;
+        let active_x = k_rect.x + k_rect.width + 5.0 + id_w + 5.0;
+        let right_limit = if has_right_badge {
+            add_rect.x - 22.0
+        } else {
+            add_rect.x - 4.0
+        };
+        let avail_w = (right_limit - active_x).max(24.0);
+        let dot_w = if active { 11.0 } else { 0.0 };
+        let full_text = format!("T#{}ms", elapsed_ms);
+        let timer_text = if dot_w + (full_text.len() as f32) * 6.0 <= avail_w || elapsed_ms < 1000 {
+            full_text
+        } else {
+            format!("T#{:.1}s", elapsed_ms as f32 / 1000.0)
+        };
+        let timer_w = dot_w + (timer_text.len() as f32) * 6.0;
+        let timer_rect = Rectangle {
+            x: active_x,
+            y: y + 7.0,
+            width: timer_w.min(avail_w) + 2.0,
+            height: 16.0,
+        };
+        (timer_rect, timer_text)
     }
 
     pub fn action_qualifier_rect(
@@ -2437,11 +2477,16 @@ impl<'a> canvas::Program<Message> for SfcCanvasProgram<'a> {
         }
 
         // 4. Render Steps
+        let pou_lookup_name = if self.program.name.is_empty() {
+            self.pou_name
+        } else {
+            &self.program.name
+        };
         for step in &self.program.steps {
             let (x, y) = self.step_pos(step, state);
             let (active, elapsed_ms) = self
                 .runtime
-                .map(|rt| is_step_active_with_name(rt, &self.program.name, &step.id, &step.name))
+                .map(|rt| is_step_active_with_name(rt, pou_lookup_name, &step.id, &step.name))
                 .unwrap_or((false, 0));
 
             let is_selected = self.selected == Some(&SfcElementKey::Step(step.id.clone()))
@@ -2679,29 +2724,30 @@ impl<'a> canvas::Program<Message> for SfcCanvasProgram<'a> {
                 });
             }
 
+            let show_tree_badge = tree_id.is_some()
+                && self
+                    .validation_report
+                    .as_ref()
+                    .map(|r| r.trees.len())
+                    .unwrap_or(0)
+                    > 1;
+            let has_right_badge = has_error || show_tree_badge;
+
             // Step Timer: bright green when active, dimmed when inactive
-            let id_w = (display_id.len() as f32) * 8.5 + 4.0;
-            let active_x = k_rect.x + k_rect.width + 6.0 + id_w + 6.0;
-            let timer_text = format!("T#{}ms", elapsed_ms);
-            let timer_w = 12.0 + (timer_text.len() as f32) * 6.5;
-            let timer_rect = Rectangle {
-                x: active_x,
-                y: y + 7.0,
-                width: timer_w + 4.0,
-                height: 16.0,
-            };
-            if !is_occluded(timer_rect) && active_x + timer_w < add_rect.x - 24.0 {
+            let (timer_rect, timer_text) =
+                self.step_timer_layout(step, state, active, elapsed_ms, has_right_badge);
+            if !is_occluded(timer_rect) {
                 if active {
                     frame.fill_text(canvas::Text {
                         content: "●".to_string(),
-                        position: Point::new(active_x, y + 7.0),
+                        position: Point::new(timer_rect.x, y + 7.0),
                         color: COLOR_ACTIVE_STEP,
                         size: iced::Pixels(11.0),
                         ..Default::default()
                     });
                     frame.fill_text(canvas::Text {
                         content: timer_text,
-                        position: Point::new(active_x + 13.0, y + 8.0),
+                        position: Point::new(timer_rect.x + 11.0, y + 8.0),
                         color: COLOR_ACTIVE_STEP,
                         size: iced::Pixels(10.0),
                         font: iced::Font::MONOSPACE,
@@ -2710,7 +2756,7 @@ impl<'a> canvas::Program<Message> for SfcCanvasProgram<'a> {
                 } else {
                     frame.fill_text(canvas::Text {
                         content: timer_text,
-                        position: Point::new(active_x, y + 8.0),
+                        position: Point::new(timer_rect.x, y + 8.0),
                         color: Color::from_rgba(0.55, 0.65, 0.75, 0.4),
                         size: iced::Pixels(9.5),
                         font: iced::Font::MONOSPACE,
@@ -2736,14 +2782,7 @@ impl<'a> canvas::Program<Message> for SfcCanvasProgram<'a> {
                         shaping: iced::widget::text::Shaping::Advanced,
                         ..Default::default()
                     });
-                } else if let Some(tid) = tree_id
-                    && self
-                        .validation_report
-                        .as_ref()
-                        .map(|r| r.trees.len())
-                        .unwrap_or(0)
-                        > 1
-                {
+                } else if show_tree_badge && let Some(tid) = tree_id {
                     frame.fill_text(canvas::Text {
                         content: format!("T{}", tid + 1),
                         position: Point::new(add_rect.x - 22.0, y + 7.0),
@@ -6114,5 +6153,69 @@ mod tests {
         );
         assert_eq!(state.pan, saved_a.0);
         assert!((state.zoom - saved_a.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_sfc_step_timer_layout_always_fits_active_and_inactive() {
+        let short_step = SfcStep {
+            id: "0".to_string(),
+            name: "Step_Idle".to_string(),
+            kind: StepKind::Initial,
+            actions: vec![],
+            grid_pos: Some((60, 40)),
+            ..Default::default()
+        };
+        let multi_digit_step = SfcStep {
+            id: "12".to_string(),
+            name: "Alt_Slow_Cure".to_string(),
+            kind: StepKind::Normal,
+            actions: vec![],
+            grid_pos: Some((60, 260)),
+            ..Default::default()
+        };
+        let prog = SfcProgram {
+            name: "timer_test".to_string(),
+            comment: String::new(),
+            steps: vec![short_step.clone(), multi_digit_step.clone()],
+            transitions: vec![],
+        };
+        let canvas_prog = SfcCanvasProgram {
+            pou_name: "timer_test",
+            program: &prog,
+            runtime: None,
+            selected: None,
+            selected_elements: &[],
+            validation_report: None,
+        };
+        let state = SfcCanvasState::default();
+
+        for step in [&short_step, &multi_digit_step] {
+            let add_rect = canvas_prog.step_add_action_rect(step, &state);
+            for elapsed_ms in [0_u64, 50, 100, 950, 1000, 5000, 25000] {
+                for active in [false, true] {
+                    for has_right_badge in [false, true] {
+                        let (timer_rect, timer_text) = canvas_prog.step_timer_layout(
+                            step,
+                            &state,
+                            active,
+                            elapsed_ms,
+                            has_right_badge,
+                        );
+                        assert!(
+                            !timer_text.is_empty(),
+                            "timer text should not be empty for step {} at {elapsed_ms}ms",
+                            step.id
+                        );
+                        assert!(
+                            timer_rect.x + timer_rect.width <= add_rect.x,
+                            "timer {:?} ({timer_text}) overlapped [+ Act] {:?} on step {} (active={active}, badge={has_right_badge})",
+                            timer_rect,
+                            add_rect,
+                            step.id
+                        );
+                    }
+                }
+            }
+        }
     }
 }

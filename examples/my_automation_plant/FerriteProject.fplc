@@ -13,8 +13,8 @@ pou_order = [
     "main_safety",
     "batch_seq",
     "cip_clean",
-    "math_pid",
     "pump_ctrl",
+    "math_pid",
     "test",
 ]
 

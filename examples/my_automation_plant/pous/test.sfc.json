@@ -12,7 +12,8 @@
         40
       ],
       "max_duration": null,
-      "macro_body": []
+      "macro_body": [],
+      "macro_sfc": null
     }
   ],
   "transitions": []
