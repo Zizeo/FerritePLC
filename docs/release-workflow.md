@@ -203,19 +203,26 @@ installs `FerritePLC.exe` into `C:\Program Files\FerritePLC`, sets the system
 already present, case-insensitive, `;`-separated) and drops `FerritePLC.lnk` on the
 public desktop.
 
-- **Elevation:** `build.rs` passes `/MANIFESTUAC:level='requireAdministrator'` to the
-  linker, so Windows prompts for UAC as soon as the installer starts. The link
-  arguments are scoped to the binary target (`test = false` on `[[bin]]`), which keeps
-  `cargo test` runnable without an elevation prompt.
+- **Elevation:** both executables request administrator rights. `build.rs` passes
+  `/MANIFESTUAC:level='requireAdministrator'` plus `/MANIFESTINPUT:<crate>/installer.manifest`
+  (or `ferrite.manifest` for the application), so Windows prompts for UAC as soon as
+  either program starts. The link arguments are scoped to the binary target
+  (`test = false` on each `[[bin]]`), which keeps `cargo test` runnable without an
+  elevation prompt. An explicit `ferrite.manifest` file is used rather than relying on
+  link.exe's built-in snippet, so the same manifest works on every toolchain.
 - **Payload:** `build.rs` copies `target/<profile>/FerritePLC.exe` into `OUT_DIR` and
   the binary embeds it with `include_bytes!`. Cargo does not order two independent
   binaries, so `scripts/build-release.ps1` builds the application first and the CI
   release job does the same in a second step. When the file is missing the build
   embeds a placeholder and the installer falls back to the `FerritePLC.exe` next to
   itself at run time.
-- **Application:** `FerritePLC.exe` carries no `requestedExecutionLevel` at all, so it
-  starts without a UAC prompt (verified: neither `requireAdministrator` nor
-  `asInvoker` appears in the linked binary).
+- **Application:** `FerritePLC.exe` embeds `crates/ferrite-gui/ferrite.manifest`, which
+  requests `requireAdministrator` with no `asInvoker` fallback: Windows shows a UAC
+  prompt on every manual start (verified on the linked binary: `requireAdministrator`
+  present, `asInvoker` absent). The manifest is linker input for the binary only, so
+  `cargo test -p ferrite-gui` still runs the library tests unelevated. Expect the OS
+  elevation prompt when running the binary from a terminal; a non-elevated launcher
+  fails with `error 740` instead of starting.
 
 ## Also fixed as part of this change
 

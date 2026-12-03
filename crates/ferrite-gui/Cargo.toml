@@ -12,6 +12,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "FerritePLC"
 path = "src/main.rs"
+# The binary embeds a `requireAdministrator` manifest, so running its test harness
+# would fail with OS error 740. Tests live in the library and in `tests/`.
+test = false
+bench = false
 
 [lints]
 workspace = true

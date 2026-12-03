@@ -124,9 +124,10 @@ installer may be linked before `FerritePLC.exe` exists. Use
 `pwsh -File scripts/build-release.ps1` (`-Zip` for a packaged archive) to get a
 self-contained installer, or run `cargo build --release` twice.
 
-`FerritePLC-Installer.exe` requests administrator rights (UAC). It installs to
-`C:\Program Files\FerritePLC`, sets `FERRITEPLC_HOME`, appends that directory to the
-system `Path` and creates a desktop shortcut. See
+Both `FerritePLC-Installer.exe` and the installed `FerritePLC.exe` request administrator
+rights (UAC). The installer places the application in `C:\Program Files\FerritePLC`,
+sets `FERRITEPLC_HOME`, appends that directory to the system `Path` and creates a
+desktop shortcut. See
 [`docs/release-workflow.md`](docs/release-workflow.md#windows-installer-artifact).
 
 ### Launching the Graphical Studio (`FerritePLC`)
