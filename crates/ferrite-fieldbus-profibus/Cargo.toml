@@ -1,0 +1,25 @@
+[package]
+name = "ferrite-fieldbus-profibus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "ferrite_fieldbus_profibus"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrite-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+ferrite-runtime.workspace = true
+ferrite-project.workspace = true
+ferrite-lang-ld.workspace = true
+ferrite-lang-st.workspace = true

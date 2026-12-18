@@ -122,6 +122,7 @@ pub enum HelpTopic {
     // 8. Fieldbus & Protocols
     FieldbusTcpIot,
     FieldbusModbusRtu,
+    FieldbusProfibusDp,
     // 9. Hardware & Embedded
     HardwareRpiGpio,
     // 10. Digital Twin
@@ -762,6 +763,27 @@ pub static TOPIC_CATALOG: &[HelpTopicMeta] = &[
             "slave",
         ],
     },
+    HelpTopicMeta {
+        id: HelpTopic::FieldbusProfibusDp,
+        category: HelpCategory::FieldbusProtocols,
+        title_en: "PROFIBUS DP Virtual Master (DP-V0/V1 & GSD)",
+        title_fr: "Maître Virtuel PROFIBUS DP (DP-V0/V1 & GSD)",
+        keywords: &[
+            "profibus",
+            "dp",
+            "dp-v0",
+            "dp-v1",
+            "gsd",
+            "fdl",
+            "fcs",
+            "station",
+            "126",
+            "watchdog",
+            "dropout",
+            "diagnostics",
+            "bus fault",
+        ],
+    },
     // 9. Hardware & Embedded HAL
     HelpTopicMeta {
         id: HelpTopic::HardwareRpiGpio,
@@ -1144,6 +1166,7 @@ pub fn render_topic_content<'a, Message: 'a>(
         HelpTopic::SimHeadlessScenarios => memory_sim::render_sim_scenarios(lang),
         HelpTopic::FieldbusTcpIot => fieldbus_hw_twin::render_fieldbus_tcp_iot(lang),
         HelpTopic::FieldbusModbusRtu => fieldbus_hw_twin::render_fieldbus_modbus_rtu(lang),
+        HelpTopic::FieldbusProfibusDp => fieldbus_hw_twin::render_fieldbus_profibus_dp(lang),
         HelpTopic::HardwareRpiGpio => fieldbus_hw_twin::render_hardware_rpi(lang),
         HelpTopic::DigitalTwinSimulation => fieldbus_hw_twin::render_digital_twin(lang),
         HelpTopic::ToolsPlcOpenXml => tools_cli::render_tools_plcopen_xml(lang),
@@ -1163,7 +1186,7 @@ mod tests {
     #[test]
     fn test_help_catalog_completeness() {
         let topics = all_topics();
-        assert_eq!(topics.len(), 36);
+        assert_eq!(topics.len(), 37);
 
         let mut seen = HashSet::new();
         for t in topics {
@@ -1183,6 +1206,8 @@ mod tests {
     fn test_new_and_updated_topics_searchable() {
         let queries = [
             ("rtu", HelpTopic::FieldbusModbusRtu),
+            ("profibus", HelpTopic::FieldbusProfibusDp),
+            ("gsd", HelpTopic::FieldbusProfibusDp),
             ("plcopen", HelpTopic::ToolsPlcOpenXml),
             ("compare", HelpTopic::LdCompareMath),
             ("composite", HelpTopic::FbdCustomComposite),

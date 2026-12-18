@@ -11,6 +11,7 @@ use ferrite_core::{
     DirectAddress, IecType, LanguageKind, MemoryArea, ProcessImage, StandardFbKind,
 };
 use ferrite_fieldbus_modbus::ModbusTcpServer;
+use ferrite_fieldbus_profibus::{ProfibusBusService, ProfibusIoBridge};
 use ferrite_hal::{GpioHalConfig, HardwareDriver, create_hardware_driver};
 use ferrite_ir::ValidationDiagnostic;
 use ferrite_lang_fbd::FbdBlockKind;
@@ -54,6 +55,7 @@ pub enum BottomDockTab {
     TrendPlotter,
     Alarms,
     Modbus,
+    Profibus,
     Gpio,
     Trace,
 }
@@ -250,6 +252,12 @@ pub enum Message {
     ToggleModbusServer,
     ModbusPortChanged(String),
     TestModbusPing,
+
+    // PROFIBUS DP (Virtual Bus)
+    ToggleProfibusMaster,
+    ProfibusToggleSlaveOnline(u8),
+    ProfibusInjectFcsError(u8),
+    ProfibusReadDiagnostics(u8),
 
     // Alarms
     AcknowledgeAlarm(String),
@@ -521,6 +529,9 @@ pub struct FerriteStudioApp {
     pub modbus_shared_pi: Arc<RwLock<ProcessImage>>,
     pub modbus_last_synced_pi: ProcessImage,
     pub modbus_last_test_result: Option<String>,
+    pub profibus_service: Option<ProfibusBusService>,
+    pub profibus_bridge: Option<ProfibusIoBridge>,
+    pub profibus_last_log: Option<String>,
     pub trend_plotter: TrendPlotter,
     pub bottom_dock_tab: BottomDockTab,
     pub trace_tags_input: String,
@@ -771,6 +782,9 @@ impl FerriteStudioApp {
             modbus_shared_pi,
             modbus_last_synced_pi,
             modbus_last_test_result: None,
+            profibus_service: None,
+            profibus_bridge: None,
+            profibus_last_log: None,
             trend_plotter: TrendPlotter::default(),
             bottom_dock_tab: BottomDockTab::Diagnostics,
             trace_tags_input: String::new(),

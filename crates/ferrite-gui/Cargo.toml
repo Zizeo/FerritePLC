@@ -30,6 +30,7 @@ ferrite-lang-ld.workspace = true
 ferrite-lang-sfc.workspace = true
 ferrite-lang-st.workspace = true
 ferrite-fieldbus-modbus.workspace = true
+ferrite-fieldbus-profibus.workspace = true
 ferrite-hal.workspace = true
 ferrite-project.workspace = true
 ferrite-runtime.workspace = true

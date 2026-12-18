@@ -72,7 +72,7 @@ This allows any language to drive or inspect another within the same determinist
 
 ```text
 FerritePLC/
-├── Cargo.toml                        # Rust 2024 workspace manifest (15 crates)
+├── Cargo.toml                        # Rust 2024 workspace manifest (16 crates)
 ├── crates/
 │   ├── ferrite-core/                 # 17 IEC data types, TagTable, ProcessImage, ScanContext, 19 standard FBs, ISA-18.2 alarms
 │   ├── ferrite-ir/                   # Common IR, 116 standard functions, user functions, PouGraph, symbol resolver
@@ -81,6 +81,7 @@ FerritePLC/
 │   ├── ferrite-lang-st/              # Structured Text lexer (`logos`), parser, validator, and compiler
 │   ├── ferrite-lang-fbd/             # Function Block Diagram graph, topological sorter, loop detector, composites
 │   ├── ferrite-fieldbus-modbus/      # Modbus TCP server/client + Modbus RTU serial master/slave
+│   ├── ferrite-fieldbus-profibus/    # Simulated PROFIBUS DP-V0/V1 master, GSD parser, FDL/FCS framing & non-blocking bridge
 │   ├── ferrite-fieldbus-iot/         # OPC UA binary TCP server + MQTT JSON telemetry client (`rumqttc`)
 │   ├── ferrite-hal/                  # HardwareDriver trait, MockGpioDriver, LinuxSysfsGpioDriver, 40-pin RPi map
 │   ├── ferrite-project/              # Project manifest (.fplc), atomic file I/O, PLCopen TC6 XML, scenarios
@@ -150,7 +151,7 @@ cargo run -p ferrite-cli -- gui -p examples/my_automation_plant -l en
 Inside **FerritePLC Studio**:
 - Edit **Ladder**, **Grafcet (SFC)**, **Structured Text (ST)**, and **Function Block Diagram (FBD)** POUs directly on the interactive canvas, and open the **Help & Reference Manual (`F1`)** for full symbol and language docs.
 - Detach side panels (**Project Explorer**, **Memory & I/O Rack**, **Bottom Diagnostics Dock**) into independent native OS windows (`Panels` menu or detach icon), and re-dock them anytime.
-- Use **2D Digital Twin** (`Panels -> Digital Twin 2D`), **Trend Oscilloscope**, **ISA-18.2 Alarms**, **Modbus TCP** (default `127.0.0.1:5020`), **GPIO / HAL**, **Commissioning Breakpoints**, and **In-Scan Trace**.
+- Use **2D Digital Twin** (`Panels -> Digital Twin 2D`), **Trend Oscilloscope**, **ISA-18.2 Alarms**, **Modbus TCP** (default `127.0.0.1:5020`), **PROFIBUS DP** (virtual master with GSD & fault injection; see `examples/my_automation_plant/fieldbus/`), **GPIO / HAL**, **Commissioning Breakpoints**, and **In-Scan Trace**.
 - Switch between **Dark / Light** themes and **5 UI languages** (`EN`, `FR`, `DE`, `ES`, `IT`).
 - Run live continuous scans (`Run`), single-step scans (`Step`), `Warm`/`Cold` restarts, or force tags in real time.
 

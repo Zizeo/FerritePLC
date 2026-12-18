@@ -1678,11 +1678,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrite-fieldbus-profibus"
+version = "0.3.0"
+dependencies = [
+ "ferrite-core",
+ "ferrite-lang-ld",
+ "ferrite-lang-st",
+ "ferrite-project",
+ "ferrite-runtime",
+ "serde",
+ "thiserror 2.0.21",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "ferrite-gui"
 version = "0.3.0"
 dependencies = [
  "ferrite-core",
  "ferrite-fieldbus-modbus",
+ "ferrite-fieldbus-profibus",
  "ferrite-hal",
  "ferrite-ir",
  "ferrite-lang-fbd",

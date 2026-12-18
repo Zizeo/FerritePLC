@@ -8,6 +8,7 @@ members = [
     "crates/ferrite-lang-st",
     "crates/ferrite-lang-fbd",
     "crates/ferrite-fieldbus-modbus",
+    "crates/ferrite-fieldbus-profibus",
     "crates/ferrite-fieldbus-iot",
     "crates/ferrite-hal",
     "crates/ferrite-project",
@@ -41,6 +42,7 @@ ferrite-lang-sfc = { path = "crates/ferrite-lang-sfc" }
 ferrite-lang-st = { path = "crates/ferrite-lang-st" }
 ferrite-lang-fbd = { path = "crates/ferrite-lang-fbd" }
 ferrite-fieldbus-modbus = { path = "crates/ferrite-fieldbus-modbus" }
+ferrite-fieldbus-profibus = { path = "crates/ferrite-fieldbus-profibus" }
 ferrite-fieldbus-iot = { path = "crates/ferrite-fieldbus-iot" }
 ferrite-hal = { path = "crates/ferrite-hal" }
 ferrite-project = { path = "crates/ferrite-project" }

@@ -1729,6 +1729,12 @@ impl FerriteStudioApp {
                     self.bottom_dock_tab == BottomDockTab::Modbus
                 ))
                 .padding([4, 10]),
+            button(text("PROFIBUS DP").size(11))
+                .on_press(Message::SelectBottomTab(BottomDockTab::Profibus))
+                .style(StudioTheme::tab_button(
+                    self.bottom_dock_tab == BottomDockTab::Profibus
+                ))
+                .padding([4, 10]),
             button(text("GPIO / HAL").size(11))
                 .on_press(Message::SelectBottomTab(BottomDockTab::Gpio))
                 .style(StudioTheme::tab_button(
@@ -2303,6 +2309,178 @@ impl FerriteStudioApp {
                     .width(Length::Fill);
 
                 column![controls_row, table_card].spacing(8).into()
+            }
+            BottomDockTab::Profibus => {
+                let is_running = self.profibus_service.is_some();
+                let snap = self
+                    .profibus_bridge
+                    .as_ref()
+                    .and_then(|b| b.telemetry_snapshot());
+
+                let start_stop_btn = button(
+                    text(if is_running {
+                        self.ui_lang.tr("Stop Master", "Arrêter Maître")
+                    } else {
+                        self.ui_lang
+                            .tr("Start Virtual Master", "Démarrer Maître Virtuel")
+                    })
+                    .size(11.5),
+                )
+                .on_press(Message::ToggleProfibusMaster)
+                .style(if is_running {
+                    StudioTheme::danger_button
+                } else {
+                    StudioTheme::success_button
+                })
+                .padding([4, 12]);
+
+                let mut controls_row = row![start_stop_btn].spacing(10).align_y(Alignment::Center);
+                if let Some(ref s) = snap {
+                    let state_color = if s.bus_fault {
+                        StudioTheme::ACCENT_ROSE
+                    } else if s.active_slaves > 0 {
+                        StudioTheme::ACCENT_EMERALD
+                    } else {
+                        StudioTheme::ACCENT_AMBER
+                    };
+                    controls_row = controls_row
+                        .push(
+                            text(format!(
+                                "{:?} | {} | Cycles: {} | Err: {}",
+                                s.master_state,
+                                s.baud_rate.label(),
+                                s.cycle_count,
+                                s.frame_errors
+                            ))
+                            .size(11)
+                            .color(state_color),
+                        );
+                    if s.bus_fault {
+                        controls_row = controls_row.push(
+                            container(
+                                text("BUS FAULT")
+                                    .size(10.5)
+                                    .color(StudioTheme::ACCENT_ROSE),
+                            )
+                            .padding([2, 8])
+                            .style(StudioTheme::subtle_badge_style(Color::from_rgba(
+                                0.957, 0.247, 0.369, 0.16,
+                            ))),
+                        );
+                    }
+                } else {
+                    controls_row = controls_row.push(
+                        text(self.ui_lang.tr(
+                            "Virtual bus offline (Station 1 Master, Stations 3 & 4 Slaves)",
+                            "Bus virtuel hors ligne (Maître 1, Esclaves 3 & 4)",
+                        ))
+                        .size(11)
+                        .color(StudioTheme::TEXT_MUTED),
+                    );
+                }
+
+                let mut body = column![controls_row].spacing(8);
+
+                if let Some(ref log) = self.profibus_last_log {
+                    body = body.push(
+                        text(log.as_str())
+                            .size(11)
+                            .color(StudioTheme::TEXT_SECONDARY),
+                    );
+                }
+
+                if let Some(ref s) = snap {
+                    let mut table_col = column![
+                        row![
+                            text("Addr").size(10.5).color(StudioTheme::TEXT_MUTED).width(Length::Fixed(42.0)),
+                            text("Station").size(10.5).color(StudioTheme::TEXT_MUTED).width(Length::FillPortion(2)),
+                            text("State").size(10.5).color(StudioTheme::TEXT_MUTED).width(Length::FillPortion(2)),
+                            text("I/O Map").size(10.5).color(StudioTheme::TEXT_MUTED).width(Length::FillPortion(2)),
+                            text("IN / OUT (Hex)").size(10.5).color(StudioTheme::TEXT_MUTED).width(Length::FillPortion(2)),
+                            text("Actions").size(10.5).color(StudioTheme::TEXT_MUTED).width(Length::FillPortion(3)),
+                        ]
+                        .spacing(8)
+                    ]
+                    .spacing(4);
+
+                    for st in &s.slaves {
+                        let st_color = if st.state.is_ok() {
+                            StudioTheme::ACCENT_EMERALD
+                        } else if st.state.is_faulted() {
+                            StudioTheme::ACCENT_ROSE
+                        } else {
+                            StudioTheme::ACCENT_AMBER
+                        };
+                        let in_hex = st
+                            .input_data
+                            .iter()
+                            .map(|b| format!("{b:02X}"))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let out_hex = st
+                            .output_data
+                            .iter()
+                            .map(|b| format!("{b:02X}"))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let is_dropped = matches!(
+                            st.state,
+                            ferrite_fieldbus_profibus::SlaveState::Faulted(
+                                ferrite_fieldbus_profibus::BusFaultReason::SlaveDropout
+                            )
+                        );
+                        let addr = st.station_address;
+                        let r = row![
+                            text(format!("#{addr}")).size(11).color(StudioTheme::ACCENT_CYAN).width(Length::Fixed(42.0)),
+                            text(st.name.clone()).size(11).color(StudioTheme::TEXT_PRIMARY).width(Length::FillPortion(2)),
+                            text(st.state.label()).size(11).color(st_color).width(Length::FillPortion(2)),
+                            text(format!(
+                                "%IB{}..{} / %QB{}..{}",
+                                st.input_offset,
+                                st.input_offset + st.input_data.len().saturating_sub(1),
+                                st.output_offset,
+                                st.output_offset + st.output_data.len().saturating_sub(1)
+                            ))
+                            .size(10.5)
+                            .color(StudioTheme::TEXT_SECONDARY)
+                            .width(Length::FillPortion(2)),
+                            text(format!("{in_hex} | {out_hex}"))
+                                .size(10.5)
+                                .color(StudioTheme::TEXT_SECONDARY)
+                                .width(Length::FillPortion(2)),
+                            row![
+                                button(
+                                    text(if is_dropped { "Restore" } else { "Drop" }).size(10),
+                                )
+                                .on_press(Message::ProfibusToggleSlaveOnline(addr))
+                                .style(StudioTheme::secondary_button)
+                                .padding([2, 6]),
+                                button(text("FCS Err").size(10))
+                                    .on_press(Message::ProfibusInjectFcsError(addr))
+                                    .style(StudioTheme::secondary_button)
+                                    .padding([2, 6]),
+                                button(text("Diag").size(10))
+                                    .on_press(Message::ProfibusReadDiagnostics(addr))
+                                    .style(StudioTheme::secondary_button)
+                                    .padding([2, 6]),
+                            ]
+                            .spacing(4)
+                            .width(Length::FillPortion(3)),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center);
+                        table_col = table_col.push(r);
+                    }
+
+                    body = body.push(
+                        container(table_col)
+                            .padding([6, 12])
+                            .style(StudioTheme::canvas_container_style)
+                            .width(Length::Fill),
+                    );
+                }
+
+                body.into()
             }
             BottomDockTab::Gpio => {
                 let hal_status = if self.hal_enabled {

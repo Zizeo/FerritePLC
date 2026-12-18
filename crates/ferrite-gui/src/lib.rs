@@ -3748,4 +3748,68 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         Ok(())
     }
+
+    #[test]
+    fn test_studio_app_profibus_tab_and_fault_injection() -> Result<(), Box<dyn std::error::Error>> {
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_profibus_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let proj = ferrite_project::Project::scaffold(&temp_dir, "profibus_gui_test")?;
+        let mut app = FerriteStudioApp::new(proj);
+
+        let _ = app.update(Message::SelectBottomTab(
+            crate::app::BottomDockTab::Profibus,
+        ));
+        let _ = app.update(Message::ToggleProfibusMaster);
+        assert!(app.profibus_service.is_some());
+        assert!(app.profibus_bridge.is_some());
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut ready = false;
+        while std::time::Instant::now() < deadline {
+            if let Some(ref b) = app.profibus_bridge
+                && let Some(snap) = b.telemetry_snapshot()
+                && snap.active_slaves == 2
+                && snap.cycle_count >= 5
+            {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        assert!(ready, "PROFIBUS demo slaves should complete cyclic DataExchange");
+
+        // Scan sync populates %IB16 from Station 3
+        let _ = app.execute_plc_scan_tick()?;
+        if let Some(ref rt) = app.runtime {
+            assert_eq!(
+                rt.process_image
+                    .read("%IB16".parse()?, ferrite_core::IecType::Byte)?,
+                ferrite_core::IecValue::Byte(0x10)
+            );
+        }
+
+        // Acyclic diagnostic read + render tab without panic
+        let _ = app.update(Message::ProfibusReadDiagnostics(3));
+        assert!(
+            app.profibus_last_log
+                .as_deref()
+                .is_some_and(|s| s.contains("0x4650"))
+        );
+        {
+            let _view = app.view_main();
+        }
+
+        let _ = app.update(Message::ToggleProfibusMaster);
+        assert!(app.profibus_service.is_none());
+
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
 }

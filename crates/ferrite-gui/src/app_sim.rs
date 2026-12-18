@@ -4,6 +4,10 @@ use iced::Task;
 
 use ferrite_core::{IecType, IecValue, RuntimeError};
 use ferrite_fieldbus_modbus::{ModbusRequest, ModbusResponse, ModbusTcpClient, ModbusTcpServer};
+use ferrite_fieldbus_profibus::{
+    AcyclicRequest, AcyclicResponse, ProfibusBusService, ProfibusMasterConfig,
+    build_profibus_alarm_definitions,
+};
 use ferrite_runtime::{PlcRuntime, ScanTelemetry};
 
 use crate::app::{BottomDockTab, BreakpointMode, FerriteStudioApp, Message};
@@ -62,6 +66,10 @@ impl FerriteStudioApp {
                 .merge_changed_from(&self.modbus_last_synced_pi, &external_pi);
         }
 
+        if let Some(ref bridge) = self.profibus_bridge {
+            let _ = bridge.sync_to_plc(&mut rt.process_image, Some(&mut rt.tags));
+        }
+
         if self.hal_enabled
             && let Err(e) = self.hal_driver.read_inputs(&mut rt.process_image)
         {
@@ -98,6 +106,10 @@ impl FerriteStudioApp {
             .twin_elapsed_ms
             .wrapping_add(scans_ran.saturating_mul(step_ms));
 
+        if let Some(ref bridge) = self.profibus_bridge {
+            let _ = bridge.sync_to_plc(&mut rt.process_image, Some(&mut rt.tags));
+        }
+
         if self.hal_enabled
             && let Err(e) = self.hal_driver.write_outputs(&rt.process_image)
         {
@@ -108,6 +120,10 @@ impl FerriteStudioApp {
                 pou: "hal".into(),
                 message: msg,
             });
+        }
+
+        if let Some(ref bridge) = self.profibus_bridge {
+            let _ = bridge.sync_from_plc(&rt.process_image);
         }
 
         {
@@ -280,6 +296,110 @@ impl FerriteStudioApp {
         }
     }
 
+    pub fn toggle_profibus_master(&mut self) {
+        if self.profibus_service.is_some() {
+            self.profibus_service = None;
+            self.profibus_bridge = None;
+            self.profibus_last_log = Some(
+                self.ui_lang
+                    .tr(
+                        "PROFIBUS DP virtual master stopped.",
+                        "Maître virtuel PROFIBUS DP arrêté.",
+                    )
+                    .to_string(),
+            );
+        } else {
+            match ProfibusBusService::start_demo() {
+                Ok((svc, bridge)) => {
+                    if let Some(rt) = &mut self.runtime {
+                        let demo_cfg = ProfibusMasterConfig::demo_default();
+                        for def in build_profibus_alarm_definitions(&demo_cfg) {
+                            if rt.tags.tag_id(&def.tag).is_some()
+                                && !rt.alarms.iter().any(|a| a.definition.id == def.id)
+                            {
+                                rt.register_alarm_definition(def);
+                            }
+                        }
+                    }
+                    self.profibus_service = Some(svc);
+                    self.profibus_bridge = Some(bridge);
+                    self.profibus_last_log = Some(
+                        self.ui_lang
+                            .tr(
+                                "PROFIBUS DP virtual master active (1.5 Mbps, Stations 3 & 4).",
+                                "Maître virtuel PROFIBUS DP actif (1.5 Mbps, Stations 3 & 4).",
+                            )
+                            .to_string(),
+                    );
+                }
+                Err(e) => {
+                    self.profibus_last_log =
+                        Some(format!("Failed to start PROFIBUS DP master: {e}"));
+                }
+            }
+        }
+    }
+
+    pub fn profibus_toggle_slave_online(&mut self, station: u8) {
+        let cur_online = self
+            .profibus_bridge
+            .as_ref()
+            .and_then(|b| b.telemetry_snapshot())
+            .and_then(|snap| {
+                snap.slaves
+                    .iter()
+                    .find(|s| s.station_address == station)
+                    .map(|s| !matches!(s.state, ferrite_fieldbus_profibus::SlaveState::Faulted(ferrite_fieldbus_profibus::BusFaultReason::SlaveDropout)))
+            })
+            .unwrap_or(true);
+        let next_online = !cur_online;
+        if let Some(ref svc) = self.profibus_service {
+            svc.set_slave_online(station, next_online);
+            self.profibus_last_log = Some(if next_online {
+                format!("Station {station}: restored online (recovery scheduled).")
+            } else {
+                format!("Station {station}: dropped offline (fault injection).")
+            });
+        }
+    }
+
+    pub fn profibus_inject_fcs_error(&mut self, station: u8) {
+        if let Some(ref svc) = self.profibus_service {
+            svc.inject_fcs_error(station);
+            self.profibus_last_log = Some(format!(
+                "Station {station}: injected FCS checksum error on next frame."
+            ));
+        }
+    }
+
+    pub fn profibus_read_diagnostics(&mut self, station: u8) {
+        if let Some(ref svc) = self.profibus_service {
+            match svc.request_acyclic(
+                AcyclicRequest::ReadDiagnostics { station },
+                std::time::Duration::from_millis(500),
+            ) {
+                Ok(AcyclicResponse::Diagnostics(d)) => {
+                    self.profibus_last_log = Some(format!(
+                        "Diag Stn {station}: ST1=0x{:02X} ST2=0x{:02X} ST3=0x{:02X} Master={} Ident=0x{:04X} Ext={}B",
+                        d.station_status_1,
+                        d.station_status_2,
+                        d.station_status_3,
+                        d.master_addr,
+                        d.ident_number,
+                        d.ext_diag.len()
+                    ));
+                }
+                Ok(other) => {
+                    self.profibus_last_log =
+                        Some(format!("Diag Stn {station}: unexpected response {other:?}"));
+                }
+                Err(e) => {
+                    self.profibus_last_log = Some(format!("Diag Stn {station} failed: {e}"));
+                }
+            }
+        }
+    }
+
     pub fn write_twin_bool_variable(&mut self, var_id: &str, value: bool) {
         let next_val = IecValue::Bool(value);
         if let Ok(mut lock) = self.shared_io.write() {
@@ -349,7 +469,11 @@ impl FerriteStudioApp {
                 let mut hal_err: Option<String> = None;
                 if let Some(rt) = &mut self.runtime {
                     let _ = rt.warm_restart();
-                    if self.hal_enabled
+                    if let Some(ref bridge) = self.profibus_bridge {
+            let _ = bridge.sync_to_plc(&mut rt.process_image, Some(&mut rt.tags));
+        }
+
+        if self.hal_enabled
                         && let Err(e) = self.hal_driver.write_outputs(&rt.process_image)
                     {
                         hal_err = Some(format!("HAL write_outputs error: {e}"));
@@ -393,7 +517,11 @@ impl FerriteStudioApp {
                 let mut hal_err: Option<String> = None;
                 if let Some(rt) = &mut self.runtime {
                     let _ = rt.cold_restart();
-                    if self.hal_enabled
+                    if let Some(ref bridge) = self.profibus_bridge {
+            let _ = bridge.sync_to_plc(&mut rt.process_image, Some(&mut rt.tags));
+        }
+
+        if self.hal_enabled
                         && let Err(e) = self.hal_driver.write_outputs(&rt.process_image)
                     {
                         hal_err = Some(format!("HAL write_outputs error: {e}"));
@@ -605,6 +733,22 @@ impl FerriteStudioApp {
             }
             Message::TestModbusPing => {
                 self.test_modbus_ping();
+                Task::none()
+            }
+            Message::ToggleProfibusMaster => {
+                self.toggle_profibus_master();
+                Task::none()
+            }
+            Message::ProfibusToggleSlaveOnline(station) => {
+                self.profibus_toggle_slave_online(station);
+                Task::none()
+            }
+            Message::ProfibusInjectFcsError(station) => {
+                self.profibus_inject_fcs_error(station);
+                Task::none()
+            }
+            Message::ProfibusReadDiagnostics(station) => {
+                self.profibus_read_diagnostics(station);
                 Task::none()
             }
             Message::AcknowledgeAlarm(id) => {

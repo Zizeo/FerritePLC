@@ -115,6 +115,49 @@ pub(super) fn render_fieldbus_modbus_rtu<'a, Message: 'a>(
     .into()
 }
 
+pub(super) fn render_fieldbus_profibus_dp<'a, Message: 'a>(
+    lang: UiLanguage,
+) -> Element<'a, Message> {
+    column![
+        topic_header(
+            lang.tr(
+                "PROFIBUS DP Virtual Master (DP-V0 Cyclic & DP-V1 Acyclic)",
+                "Maître Virtuel PROFIBUS DP (DP-V0 Cyclique & DP-V1 Acyclique)"
+            ),
+            &[Availability::StudioGui, Availability::RustLibrary],
+            lang,
+        ),
+        paragraph(lang.tr(
+            "Implemented in `ferrite-fieldbus-profibus` as a deterministic simulated master + virtual bus with EN 50170 FDL framing, modulo-256 FCS validation, native `.gsd` parsing, and a non-blocking `ProfibusIoBridge` (`try_read`/`try_write`). No vendor PC card SDK or external GSD library is required.",
+            "Implémenté dans `ferrite-fieldbus-profibus` comme maître simulé déterministe + bus virtuel avec trames FDL EN 50170, contrôle FCS modulo 256, parseur `.gsd` natif et pont non bloquant `ProfibusIoBridge` (`try_read`/`try_write`)."
+        )),
+        section_title(lang.tr("Station Lifecycle & Architecture", "Cycle de Vie des Stations & Architecture")),
+        table_card(
+            &[
+                lang.tr("Aspect", "Paramètre"),
+                lang.tr("Details", "Détails"),
+            ],
+            &[
+                &[lang.tr("Addressing", "Adressage"), lang.tr("Operational addresses `0..=125`; address `126` is reserved for unaddressed commissioning. Master-slave and duplicate conflicts are rejected.", "Adresses opérationnelles `0..=125` ; `126` réservée à la mise en service. Les conflits d'adresses sont rejetés.")],
+                &[lang.tr("Baud & GSD", "Vitesse & GSD"), lang.tr("Supports `9.6 kbps` to `12 Mbps`, validates `Ident_Number`, baud flags, `Max_Diag_Data_Len`, and module-derived input/output byte counts.", "Supporte `9.6 kbps` à `12 Mbps`, valide `Ident_Number`, débits, `Max_Diag_Data_Len` et tailles E/S issues des modules GSD.")],
+                &[lang.tr("Lifecycle", "Cycle de Vie"), lang.tr("`Offline -> GsdValidated -> Parameterized (Set_Prm SAP 61) -> Configured (Chk_Cfg SAP 62) -> DataExchange -> Faulted -> Recovering`.", "`Offline -> GsdValidated -> Parameterized (Set_Prm) -> Configured (Chk_Cfg) -> DataExchange -> Faulted -> Recovering`.")],
+                &[lang.tr("I/O & Quality Flags", "E/S & Qualité"), lang.tr("Demo maps Station 3 (`%IB16..17 / %QB16..17`) and Station 4 (`%IB18..21 / %QB18..19`), writing bus/slave quality bytes at `%MB100+` and optional `PB_*` tags/ISA-18.2 alarms.", "Démo : Station 3 (`%IB16..17 / %QB16..17`) et Station 4 (`%IB18..21 / %QB18..19`), état bus/esclaves sur `%MB100+` et tags/alarmes `PB_*`.")],
+                &[lang.tr("Acyclic DP-V1", "Acyclique DP-V1"), lang.tr("`ReadDiagnostics` (SAP 60, 6-byte header + extended diag) and DP-V1 `ReadParameter`/`WriteParameter` (SAP 51).", "`ReadDiagnostics` (SAP 60) et `ReadParameter`/`WriteParameter` DP-V1 (SAP 51).")],
+            ],
+        ),
+        callout_box(
+            lang.tr("Studio Fault-Injection Controls", "Contrôles d'Injection de Défauts"),
+            lang.tr(
+                "In the Studio Bottom Dock `PROFIBUS DP` tab: click `Start Virtual Master`, then use `Drop`/`Restore` (dropout + fail-safe zeroing + automatic recovery), `FCS Err` (single frame checksum corruption), or `Diag` (acyclic DP-V0 `Slave_Diag` query). See `examples/my_automation_plant/fieldbus/profibus.toml` and `ferrite_rio.gsd`.",
+                "Dans l'onglet `PROFIBUS DP` : cliquez `Démarrer Maître Virtuel`, puis utilisez `Drop`/`Restore`, `FCS Err` ou `Diag`. Voir `examples/my_automation_plant/fieldbus/profibus.toml` et `ferrite_rio.gsd`."
+            ),
+            StudioTheme::ACCENT_CYAN,
+        ),
+    ]
+    .spacing(12)
+    .into()
+}
+
 // ---------------------------------------------------------------------------
 // 9. Hardware & Embedded HAL
 // ---------------------------------------------------------------------------

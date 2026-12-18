@@ -1,0 +1,47 @@
+# PROFIBUS DP virtual master configuration for FerritePLC
+# Station addresses must be 0..=125 (126 is reserved for unaddressed commissioning).
+
+master_address = 1
+baud_rate = "1.5Mbps"
+cycle_period_ms = 20
+bus_watchdog_ms = 1000
+retry_limit = 3
+recovery_backoff_ms = 500
+status_marker_offset = 100   # Writes bus/slave quality flags starting at %MB100
+status_tag_prefix = "PB"     # Optional tags: PB_Bus_Fault, PB_Bus_OK, PB_Active_Slaves, PB_Slave_<addr>_OK/Fault
+
+[[slaves]]
+name = "RIO_Rack_3"
+station_address = 3
+ident_number = 0x4650
+gsd_path = "fieldbus/ferrite_rio.gsd"
+modules = ["2B IN / 2B OUT"]
+watchdog_ms = 500
+diag_max_len = 32
+user_prm_data = [0x00, 0x01]
+dpv1_enabled = true
+fail_safe_clear_inputs = true
+
+[slaves.io_mapping]
+input_offset = 16            # Maps to %IB16..%IB17
+input_len = 2
+output_offset = 16           # Maps to %QB16..%QB17
+output_len = 2
+
+[[slaves]]
+name = "Valve_Island_4"
+station_address = 4
+ident_number = 0x4650
+gsd_path = "fieldbus/ferrite_rio.gsd"
+modules = ["4B IN", "2B OUT"]
+watchdog_ms = 500
+diag_max_len = 32
+user_prm_data = [0x00, 0x02]
+dpv1_enabled = true
+fail_safe_clear_inputs = true
+
+[slaves.io_mapping]
+input_offset = 18            # Maps to %IB18..%IB21
+input_len = 4
+output_offset = 18           # Maps to %QB18..%QB19
+output_len = 2

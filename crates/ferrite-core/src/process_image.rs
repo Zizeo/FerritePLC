@@ -514,6 +514,48 @@ impl ProcessImage {
         Ok(())
     }
 
+    /// Returns the configured byte capacity of each memory area (`%I`, `%Q`, `%M`).
+    pub fn area_bytes(&self) -> usize {
+        self.inputs.len()
+    }
+
+    /// Zero-allocation bulk copy from a fieldbus input slice into `hw_inputs` (`%IB<offset>..`).
+    /// Changes become visible to PLC logic on the next `latch_inputs()`.
+    pub fn write_hw_input_bytes(&mut self, offset: usize, src: &[u8]) -> Result<(), CoreError> {
+        let end = offset
+            .checked_add(src.len())
+            .filter(|&e| e <= self.hw_inputs.len())
+            .ok_or_else(|| {
+                CoreError::AddressOutOfBounds(format!("%IB{offset}..+{}", src.len()))
+            })?;
+        self.hw_inputs[offset..end].copy_from_slice(src);
+        Ok(())
+    }
+
+    /// Zero-allocation bulk copy from committed `hw_outputs` (`%QB<offset>..`) into `dst`.
+    pub fn read_hw_output_bytes(&self, offset: usize, dst: &mut [u8]) -> Result<(), CoreError> {
+        let end = offset
+            .checked_add(dst.len())
+            .filter(|&e| e <= self.hw_outputs.len())
+            .ok_or_else(|| {
+                CoreError::AddressOutOfBounds(format!("%QB{offset}..+{}", dst.len()))
+            })?;
+        dst.copy_from_slice(&self.hw_outputs[offset..end]);
+        Ok(())
+    }
+
+    /// Zero-allocation bulk copy into `%M` marker bytes (`%MB<offset>..`).
+    pub fn write_marker_bytes(&mut self, offset: usize, src: &[u8]) -> Result<(), CoreError> {
+        let end = offset
+            .checked_add(src.len())
+            .filter(|&e| e <= self.markers.len())
+            .ok_or_else(|| {
+                CoreError::AddressOutOfBounds(format!("%MB{offset}..+{}", src.len()))
+            })?;
+        self.markers[offset..end].copy_from_slice(src);
+        Ok(())
+    }
+
     /// Returns a copy of the %M internal marker byte buffer for retentive persistence.
     pub fn export_markers(&self) -> Vec<u8> {
         self.markers.clone()
@@ -801,6 +843,48 @@ mod tests {
         assert_eq!(plc.read("%QX0.1".parse()?, IecType::Bool)?, IecValue::Bool(true));
         assert_eq!(plc.read("%MX0.1".parse()?, IecType::Bool)?, IecValue::Bool(true));
         assert_eq!(plc.read_marker_word(3)?, 0xABCD);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_bulk_fieldbus_slice_helpers_and_bounds() -> Result<(), Box<dyn std::error::Error>> {
+        let mut pi = ProcessImage::new(32);
+        assert_eq!(pi.area_bytes(), 32);
+
+        pi.write_hw_input_bytes(8, &[0x12, 0x34, 0x56])?;
+        pi.latch_inputs();
+        assert_eq!(pi.read("%IB8".parse()?, IecType::Byte)?, IecValue::Byte(0x12));
+        assert_eq!(pi.read("%IB9".parse()?, IecType::Byte)?, IecValue::Byte(0x34));
+        assert_eq!(pi.read("%IB10".parse()?, IecType::Byte)?, IecValue::Byte(0x56));
+
+        pi.write("%QB12".parse()?, &IecValue::Byte(0xAA))?;
+        pi.write("%QB13".parse()?, &IecValue::Byte(0x55))?;
+        pi.commit_outputs();
+        let mut out = [0u8; 2];
+        pi.read_hw_output_bytes(12, &mut out)?;
+        assert_eq!(out, [0xAA, 0x55]);
+
+        pi.write_marker_bytes(20, &[0x01, 0x05])?;
+        assert_eq!(pi.read_marker_byte(20)?, 0x01);
+        assert_eq!(pi.read_marker_byte(21)?, 0x05);
+
+        assert!(matches!(
+            pi.write_hw_input_bytes(31, &[1, 2]),
+            Err(CoreError::AddressOutOfBounds(_))
+        ));
+        assert!(matches!(
+            pi.read_hw_output_bytes(31, &mut out),
+            Err(CoreError::AddressOutOfBounds(_))
+        ));
+        assert!(matches!(
+            pi.write_marker_bytes(32, &[1]),
+            Err(CoreError::AddressOutOfBounds(_))
+        ));
+        assert!(matches!(
+            pi.write_hw_input_bytes(usize::MAX, &[1]),
+            Err(CoreError::AddressOutOfBounds(_))
+        ));
 
         Ok(())
     }
