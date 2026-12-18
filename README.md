@@ -11,22 +11,24 @@ It supports four industrial programming paradigms defined by **IEC 61131-3** and
 ## Features & Supported Languages
 
 1. **Ladder Diagram (LD)**
-   - Rung-based boolean power-flow logic.
+   - Rung-based boolean power-flow logic with series/nested parallel branches and automatic branch dissolution in the Studio editor.
    - Contacts: Normally Open (`NO`), Normally Closed (`NC`), Rising Edge (`P`), Falling Edge (`N`).
-   - Coils: Normal (`( )`), Set/Latch (`(S)`), Reset/Unlatch (`(R)`).
-   - Direct on-canvas editing of contact/coil symbols and types, plus drag-and-drop reordering.
+   - Coils: Normal (`( )`), Negated (`(/)`), Set/Latch (`(S)`), Reset/Unlatch (`(R)`), Rising Edge (`(P)`), Falling Edge (`(N)`).
+   - Inline rung Comparison (`EQ`, `NE`, `GT`, `GE`, `LT`, `LE`), Math/Move (`MOVE`, `ADD`, `SUB`, `MUL`, `DIV`), and runtime `InlineFb` support.
+   - Drag-and-drop contact/coil reordering, marquee multi-select, and bottom inspector editing.
 2. **Grafcet / Sequential Function Chart (SFC — IEC 60848)**
-   - Steps: Initial, Normal, Macro, and Enclosing steps.
-   - Directed links with single transitions, OR divergences/convergences, and simultaneous AND divergences/convergences.
-     - Step-associated actions with IEC 60848 qualifiers (`N`, `S`, `R`, `L`, `D`, `P`, plus force qualifiers `F` / `FZ`).
-   - Direct on-canvas editing of step actions and transition receptivities.
+   - Steps: `Initial`, `Normal`, and `Macro` (with compile-time `macro_sfc` expansion and Studio drill-down breadcrumbs).
+   - Directed links with single transitions, OR divergences/convergences, simultaneous AND divergences/convergences, and live topology validation.
+   - Step-associated actions with 8 qualifiers (`N`, `S`, `R`, `L`, `D`, `P`, plus force qualifiers `F` and `FZ`).
+   - Direct on-canvas editing of step names, actions, qualifiers, and transition receptivities, plus port-drag auto-insertion and `Auto-Sort Layout`.
 3. **Structured Text (ST)**
-   - High-level imperative PLC language (`IF/THEN/ELSIF/ELSE`, `CASE`, `FOR`, `WHILE`).
-   - Arithmetic, bitwise, comparison, and boolean expressions.
-   - Standard and cross-language Function Block invocations.
+   - High-level imperative PLC language supporting `PROGRAM`/`END_PROGRAM`, bare statement lists, user `FUNCTION`/`END_FUNCTION`, and `VAR`/`VAR_INPUT`/`VAR_OUTPUT`/`VAR_TEMP`.
+   - Control flow: `IF/THEN/ELSIF/ELSE/END_IF`, `CASE` (integer labels), `FOR/TO/BY/DO`, `WHILE/DO`, `REPEAT/UNTIL`, `EXIT`, `CONTINUE`, `RETURN`.
+   - Arithmetic, bitwise (`AND`/`OR`/`XOR`/`NOT`), comparison, standard FB invocations, and 116 built-in standard functions (16 math, 5 selection, 4 bit-shift/rotate, 9 string, 82 `*_TO_*` conversions).
 4. **Function Block Diagram (FBD)**
-   - Signal-flow block networks with automatic topological sorting and combinational loop detection.
-   - Standard IEC library blocks: Timers (`TON`, `TOF`, `TP`), Counters (`CTU`, `CTD`), Edge Triggers (`R_TRIG`, `F_TRIG`), Bistables (`SR`, `RS`), Comparators (`GT`, `GE`, `EQ`, `LT`), Math (`ADD`, `SUB`, `MUL`, `DIV`), and Logic (`AND`, `OR`, `XOR`, `NOT`).
+   - Signal-flow block networks with topological sorting, combinational wire-loop detection, Bezier wiring, and direct on-canvas inline editing.
+   - 14 elementary blocks (`AND`, `OR`, `XOR`, `NOT`, `ADD`, `SUB`, `MUL`, `DIV`, `EQ`, `NE`, `GT`, `GE`, `LT`, `LE`) and 19 Standard FBs: Timers (`TON`, `TOF`, `TP`), Oscillator (`BLINK`), Counters (`CTU`, `CTD`, `CTUD`), Edge Triggers (`R_TRIG`, `F_TRIG`), Bistables (`SR`, `RS`), Analog (`HYSTERESIS`, `RAMP_REAL`, `SCALE_LIN`), and 5 Correctors (`P`, `PI`, `PID_PARALLEL`, `PID_SERIES`, `PID_MIXED`).
+   - Custom ST Function Blocks authored in the Function Block Library window (`custom_fbd_library.json`).
 
 ---
 
@@ -34,12 +36,12 @@ It supports four industrial programming paradigms defined by **IEC 61131-3** and
 
 ### 1. Unified Symbol Table & Shared Process Image
 All four PLC languages read from and write to a single deterministic memory space (`ProcessImage` + `TagTable`) during each scan cycle:
-- **Inputs (`%I`)**: Discrete and analog inputs (`%IX0.0`, `%IW0`).
-- **Outputs (`%Q`)**: Discrete and analog outputs (`%QX0.0`, `%QW0`).
-- **Internal Markers (`%M`)**: Shared bit/byte/word/dword memory (`%MX0.0`, `%MW10`).
-- **Symbolic Tags (`TagTable`)**: Strongly typed named variables (`BOOL`, `INT`, `DINT`, `REAL`, `TIME`, `STRING`) optionally mapped to direct `%I`/`%Q`/`%M` addresses.
-- **Shared Function Block Instances**: Named instances (`TON`, `CTU`, etc.) accessible across all POUs.
-- **Grafcet Introspection Symbols**: Every Grafcet step `i` automatically exposes `X<i>.state` (`BOOL`, read-only outside the SFC engine) and `X<i>.t` (`TIME`, active elapsed duration) to the global symbol table.
+- **Inputs (`%I`)**: Discrete and analog inputs (`%IX0.0`, `%IB0`, `%IW0`, `%ID0`, `%IL0`).
+- **Outputs (`%Q`)**: Discrete and analog outputs (`%QX0.0`, `%QB0`, `%QW0`, `%QD0`, `%QL0`).
+- **Internal Markers (`%M`)**: Shared bit/byte/word/dword/lword memory (`%MX0.0`, `%MW10`, `%ML0`).
+- **Symbolic Tags (`TagTable`)**: Strongly typed named variables across all 17 elementary IEC types (`BOOL`, `SINT`, `INT`, `DINT`, `LINT`, `USINT`, `UINT`, `UDINT`, `ULINT`, `REAL`, `LREAL`, `TIME` in ms, `BYTE`, `WORD`, `DWORD`, `LWORD`, `STRING`) optionally mapped to direct `%I`/`%Q`/`%M` addresses.
+- **Shared Function Block Instances**: Named instances (`TON`, `CTU`, `PID_MIXED`, etc.) accessible across all POUs.
+- **Grafcet Introspection Symbols**: Every Grafcet step `i` automatically exposes `X<i>.state` (`BOOL`, read-only outside the SFC engine) and `X<i>.t` (`TIME` in ms, active elapsed duration) to the global symbol table.
 
 ### 2. Inter-Language Execution Contract
 Every compiled Program Organization Unit (POU)—whether `.ld.json`, `.sfc.json`, `.st`, or `.fbd.json`—implements the common `ExecutablePou` trait:
@@ -54,15 +56,15 @@ pub trait ExecutablePou {
 
 This allows any language to drive or inspect another within the same deterministic scan:
 - **Ladder -> Grafcet**: A Ladder safety rung writes `Permissive_OK`, which a Grafcet transition evaluates in its receptivity (`Permissive_OK AND Sensor_1`).
-- **Grafcet -> Structured Text / FBD**: An active Grafcet step `X2` triggers an `N` action or sets a boolean flag that enables an ST PID calculation or an FBD timer block.
+- **Grafcet -> Structured Text / FBD**: An active Grafcet step `X2` drives a boolean via an `N` action (or executes inline ST once via `P`/`S`/`R`), enabling an ST calculation or FBD timer.
 - **FBD -> Ladder**: An FBD comparator block outputs `High_Temp_Alarm`, opening an `NC` contact in a Ladder emergency stop rung.
 
 ### 3. Deterministic 4-Phase Scan Cycle
 `ferrite-runtime` executes each PLC scan cycle in four atomic phases:
-1. **Input Scan**: Latch physical/simulated hardware inputs and forced values into the `ProcessImage` input buffer.
-2. **Task & POU Execution**: Run scheduled tasks in configured priority order (`Cyclic`, `Continuous`, `Event`). Grafcet POUs strictly follow IEC 60848 evolution rules (evaluate receptivities -> simultaneously clear active steps -> simultaneously activate target steps -> evaluate step actions).
-3. **Output Scan**: Commit the `ProcessImage` output buffer to the simulator I/O bus.
-4. **Diagnostics & Watchdog**: Record scan duration (`us`), check for watchdog timeouts, and publish state snapshots to the GUI/CLI telemetry views.
+1. **Input Scan**: Advance `scan_count` and `virtual_time_ms`, latch hardware/simulated inputs and active forces into the `ProcessImage` input buffer, and sync non-forced `%I` tag bindings.
+2. **Task & POU Execution**: Run scheduled tasks sequentially in ascending priority order (`Continuous`, `Cyclic`, `Event`). Grafcet POUs follow IEC 60848 evolution rules (evaluate receptivities -> simultaneously clear active steps -> simultaneously activate target steps -> evaluate step actions).
+3. **Output Scan**: Commit the `ProcessImage` output buffer (with output forces) for HAL GPIO, Modbus TCP, and Digital Twin consumers.
+4. **Diagnostics & Watchdog**: Record scan duration (`us`), check per-task and global watchdogs, sample `TraceBuffer`, evaluate ISA-18.2 alarms, and check commissioning breakpoints.
 
 ---
 
@@ -70,19 +72,24 @@ This allows any language to drive or inspect another within the same determinist
 
 ```text
 FerritePLC/
-├── Cargo.toml                 # Rust 2024 workspace manifest
+├── Cargo.toml                        # Rust 2024 workspace manifest (15 crates)
 ├── crates/
-│   ├── ferrite-core/          # IEC data types, TagTable, ProcessImage, ScanContext, standard FBs
-│   ├── ferrite-ir/            # Common IR, cross-language symbol resolver, PouGraph
-│   ├── ferrite-lang-ld/       # Ladder Diagram AST, validator, and compiler
-│   ├── ferrite-lang-sfc/      # Grafcet (SFC) AST, IEC 60848 solver, action qualifiers
-│   ├── ferrite-lang-st/       # Structured Text lexer, parser, and compiler
-│   ├── ferrite-lang-fbd/      # Function Block Diagram graph, topological sorter, loop detector
-│   ├── ferrite-project/       # Project manifest (.fplc), atomic file I/O, symbol/POU serialization
-│   ├── ferrite-runtime/       # Deterministic scan loop, virtual clock, force/watch table, scenarios
-│   ├── ferrite-gui/           # Native desktop IDE & simulator (iced 0.13) with multi-window panels
-│   └── ferrite-cli/           # CLI & terminal UI (clap + ratatui)
-└── examples/                  # Multi-language sample projects (e.g., thermal_batch_plant)
+│   ├── ferrite-core/                 # 17 IEC data types, TagTable, ProcessImage, ScanContext, 19 standard FBs, ISA-18.2 alarms
+│   ├── ferrite-ir/                   # Common IR, 116 standard functions, user functions, PouGraph, symbol resolver
+│   ├── ferrite-lang-ld/              # Ladder Diagram AST, validator, and compiler
+│   ├── ferrite-lang-sfc/             # Grafcet (SFC) AST, IEC 60848 solver, topology validator, 8 action qualifiers
+│   ├── ferrite-lang-st/              # Structured Text lexer (`logos`), parser, validator, and compiler
+│   ├── ferrite-lang-fbd/             # Function Block Diagram graph, topological sorter, loop detector, composites
+│   ├── ferrite-fieldbus-modbus/      # Modbus TCP server/client + Modbus RTU serial master/slave
+│   ├── ferrite-fieldbus-iot/         # OPC UA binary TCP server + MQTT JSON telemetry client (`rumqttc`)
+│   ├── ferrite-hal/                  # HardwareDriver trait, MockGpioDriver, LinuxSysfsGpioDriver, 40-pin RPi map
+│   ├── ferrite-project/              # Project manifest (.fplc), atomic file I/O, PLCopen TC6 XML, scenarios
+│   ├── ferrite-runtime/              # Deterministic scan loop, virtual clock, Warm/Cold/Online restart, trace, breakpoints
+│   ├── ferrite-twin/                 # 2D Digital Twin data model and atomic workspace persistence
+│   ├── ferrite-gui/                  # Native desktop IDE & simulator (`iced 0.13`) with multi-window panels
+│   ├── ferrite-cli/                  # CLI (`clap`) & terminal simulator (`ratatui`)
+│   └── ferrite-installer/            # Self-contained Windows UAC installer (`FerritePLC-Installer.exe`)
+└── examples/                         # Multi-language sample projects (`my_automation_plant`, `complex_batch_plant`)
 ```
 
 ---
@@ -93,17 +100,18 @@ FerritePLC projects are human-readable, Git-friendly directories managed via a `
 
 ```text
 my_automation_plant/
-├── FerriteProject.fplc        # Main project manifest (TOML): metadata, scan cycle rate, task order
+├── FerriteProject.fplc        # Main project manifest (TOML): schema_version, scan cycle, watchdog, tasks, POUs
 ├── symbols/
-│   ├── global_tags.toml       # Global variables, %I/%Q/%M mappings, initial values, comments
-│   └── fb_instances.toml      # Shared Function Block instances (e.g., Mix_Timer: TON)
+│   ├── global_tags.toml       # Global variables, %I/%Q/%M mappings, initial values, retain flags, comments
+│   └── fb_instances.toml      # Shared Function Block instances (e.g., Mix_Timer: TON, PID_Loop: PID_MIXED)
 ├── pous/
 │   ├── main_safety.ld.json    # Ladder Diagram POU
 │   ├── batch_seq.sfc.json     # Grafcet sequence POU
 │   ├── math_pid.st            # Structured Text POU (UTF-8 text)
 │   └── pump_ctrl.fbd.json     # Function Block Diagram POU
 └── sim/
-    └── scenarios.toml         # Automated stimulus/assertion sequences for headless simulation
+    ├── scenarios.toml         # Automated stimulus/assertion sequences for headless simulation
+    └── digital_twin.json      # 2D Digital Twin HMI/SCADA mimic layout
 ```
 
 ---
@@ -113,7 +121,7 @@ my_automation_plant/
 ### Prerequisites
 - Rust toolchain supporting **Rust 2024 Edition** (`cargo`, `rustc`).
 
-### Building release binaries
+### Building Release Binaries
 ```bash
 cargo build --release -p ferrite-gui        # target/release/FerritePLC.exe
 cargo build --release -p ferrite-installer  # embeds it: FerritePLC-Installer.exe
@@ -126,7 +134,7 @@ self-contained installer, or run `cargo build --release` twice.
 
 Both `FerritePLC-Installer.exe` and the installed `FerritePLC.exe` request administrator
 rights (UAC). The installer places the application in `C:\Program Files\FerritePLC`,
-sets `FERRITEPLC_HOME`, appends that directory to the system `Path` and creates a
+sets `FERRITEPLC_HOME`, appends that directory to the system `Path`, and creates a
 desktop shortcut. See
 [`docs/release-workflow.md`](docs/release-workflow.md#windows-installer-artifact).
 
@@ -135,14 +143,16 @@ Launch the desktop IDE & live PLC simulator:
 
 ```bash
 cargo run -p ferrite-gui
-# Or open a specific project via CLI:
-cargo run -p ferrite-cli -- gui examples/thermal_batch_plant
+# Or open a specific project via CLI (optional locale: en | fr | de | es | it):
+cargo run -p ferrite-cli -- gui -p examples/my_automation_plant -l en
 ```
 
-Inside **FerritePLC Studio**:- Edit **Ladder**, **Grafcet (SFC)**, **Structured Text (ST)**, and **Function Block Diagram (FBD)** POUs directly on the interactive canvas.
-- Detach side panels (**POU Explorer**, **Tag Watch & Force Table**, **Scenarios & Diagnostics**) into independent native OS windows (`⧉`) that can be moved across monitors, and re-attach them (`↙`) anytime.
-- Save and load projects using native OS File Explorer dialogs.
-- Run live continuous scans (`Run`), single-step scans (`Step 1 Scan`), toggle input stimuli, or force tags in real time.
+Inside **FerritePLC Studio**:
+- Edit **Ladder**, **Grafcet (SFC)**, **Structured Text (ST)**, and **Function Block Diagram (FBD)** POUs directly on the interactive canvas, and open the **Help & Reference Manual (`F1`)** for full symbol and language docs.
+- Detach side panels (**Project Explorer**, **Memory & I/O Rack**, **Bottom Diagnostics Dock**) into independent native OS windows (`Panels` menu or detach icon), and re-dock them anytime.
+- Use **2D Digital Twin** (`Panels -> Digital Twin 2D`), **Trend Oscilloscope**, **ISA-18.2 Alarms**, **Modbus TCP** (default `127.0.0.1:5020`), **GPIO / HAL**, **Commissioning Breakpoints**, and **In-Scan Trace**.
+- Switch between **Dark / Light** themes and **5 UI languages** (`EN`, `FR`, `DE`, `ES`, `IT`).
+- Run live continuous scans (`Run`), single-step scans (`Step`), `Warm`/`Cold` restarts, or force tags in real time.
 
 ### Using the CLI (`ferrite-cli`)
 
@@ -151,16 +161,23 @@ Inside **FerritePLC Studio**:- Edit **Ladder**, **Grafcet (SFC)**, **Structured 
 cargo run -p ferrite-cli -- new my_automation_plant
 
 # Add a new POU (ld | sfc | st | fbd)
-cargo run -p ferrite-cli -- add-pou my_automation_plant/FerriteProject.fplc pump_logic --lang ld
+cargo run -p ferrite-cli -- add-pou pump_logic --lang ld -p my_automation_plant
+
+# Atomically re-save/normalize a project
+cargo run -p ferrite-cli -- save -p my_automation_plant
 
 # Validate syntax, cross-language symbols, and combinational loops
-cargo run -p ferrite-cli -- check examples/thermal_batch_plant
+cargo run -p ferrite-cli -- check -p examples/my_automation_plant
 
-# Run headless simulation scenarios
-cargo run -p ferrite-cli -- sim examples/thermal_batch_plant --headless
+# Run headless simulation scenarios (supports --format json)
+cargo run -p ferrite-cli -- sim --headless -p examples/my_automation_plant
 
 # Run interactive terminal UI (TUI) simulator
-cargo run -p ferrite-cli -- sim examples/thermal_batch_plant
+cargo run -p ferrite-cli -- sim -p examples/my_automation_plant
+
+# Export or import PLCopen TC6 XML
+cargo run -p ferrite-cli -- export-plcopen -p examples/my_automation_plant -o export.xml
+cargo run -p ferrite-cli -- import-plcopen -i export.xml -t imported_project
 ```
 
 ### Running Checks & Tests
@@ -175,7 +192,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## License
 
-This project is licensed under the **MIT License**.
+This project is licensed under the **MIT OR Apache-2.0** license (see `Cargo.toml`).
 
 ```text
 MIT License

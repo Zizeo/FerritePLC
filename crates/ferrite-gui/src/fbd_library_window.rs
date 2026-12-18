@@ -210,7 +210,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Timers & Counters",
         description_en: "Asymmetric square-wave clock generator (OSCAT)",
         description_fr: "Générateur d'horloge rectangulaire asymétrique",
-        pin_signature: "ENABLE, TIMELOW, TIMEHIGH -> OUT",
+        pin_signature: "ENABLE, TIMELOW, TIMEHIGH -> OUT, ET",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("BLINK_{}", idx + 1),
             fb_type: Some(StandardFbKind::Blink),
@@ -222,7 +222,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Regulation & PID",
         description_en: "Schmitt-trigger deadband comparator (LOW..HIGH)",
         description_fr: "Comparateur à hystérésis / bande morte (LOW..HIGH)",
-        pin_signature: "IN, LOW, HIGH -> Q",
+        pin_signature: "IN, HIGH, LOW -> OUT",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("HYST_{}", idx + 1),
             fb_type: Some(StandardFbKind::Hysteresis),
@@ -233,7 +233,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Regulation & PID",
         description_en: "Slew-rate limiter with rising/falling slopes (units/s)",
         description_fr: "Limiteur de rampe avec pentes montée/descente (unités/s)",
-        pin_signature: "IN, ASC, DSC, RESET -> OUT",
+        pin_signature: "IN, ASCEND, DESCEND, RESET -> OUT, Q",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("RAMP_{}", idx + 1),
             fb_type: Some(StandardFbKind::RampReal),
@@ -253,9 +253,9 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
     FbdCatalogItem {
         name: "PID (Parallel)",
         category: "Regulation & PID",
-        description_en: "Parallel ISA PID corrector with anti-windup & tracking",
-        description_fr: "Correcteur PID parallèle ISA avec anti-emballement & poursuite",
-        pin_signature: "SP, PV, AUTO, TR, TR_VAL -> OUT",
+        description_en: "Parallel ISA PID corrector with anti-windup",
+        description_fr: "Correcteur PID parallèle ISA avec anti-emballement",
+        pin_signature: "EN, R, SP, PV, ERR, KP, TI, TD, OUT_MIN, OUT_MAX -> OUT, Q",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("PID_Par_{}", idx + 1),
             fb_type: Some(StandardFbKind::PidParallel),
@@ -266,7 +266,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Regulation & PID",
         description_en: "Interacting Series PID corrector",
         description_fr: "Correcteur PID série (interagissant)",
-        pin_signature: "SP, PV, AUTO, TR, TR_VAL -> OUT",
+        pin_signature: "EN, R, SP, PV, ERR, KP, TI, TD, OUT_MIN, OUT_MAX -> OUT, Q",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("PID_Ser_{}", idx + 1),
             fb_type: Some(StandardFbKind::PidSeries),
@@ -277,7 +277,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Regulation & PID",
         description_en: "Standard Mixed / Ideal ISA PID corrector",
         description_fr: "Correcteur PID mixte / idéal standard",
-        pin_signature: "SP, PV, AUTO, TR, TR_VAL -> OUT",
+        pin_signature: "EN, R, SP, PV, ERR, KP, TI, TD, OUT_MIN, OUT_MAX -> OUT, Q",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("PID_Mix_{}", idx + 1),
             fb_type: Some(StandardFbKind::PidMixed),
@@ -288,7 +288,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Regulation & PID",
         description_en: "Proportional-Integral corrector",
         description_fr: "Correcteur Proportionnel-Intégral",
-        pin_signature: "SP, PV, AUTO, TR, TR_VAL -> OUT",
+        pin_signature: "EN, R, SP, PV, ERR, KP, TI, OUT_MIN, OUT_MAX -> OUT, Q",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("PI_{}", idx + 1),
             fb_type: Some(StandardFbKind::Pi),
@@ -299,7 +299,7 @@ pub static FBD_CATALOG: &[FbdCatalogItem] = &[
         category: "Regulation & PID",
         description_en: "Proportional-only corrector",
         description_fr: "Correcteur Proportionnel pur",
-        pin_signature: "SP, PV -> OUT",
+        pin_signature: "EN, R, SP, PV, ERR, KP, OUT_MIN, OUT_MAX -> OUT, Q",
         make_kind: |idx| FbdBlockKind::StandardFb {
             instance: format!("P_{}", idx + 1),
             fb_type: Some(StandardFbKind::P),
