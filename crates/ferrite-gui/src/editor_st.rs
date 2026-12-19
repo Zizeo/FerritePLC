@@ -23,15 +23,70 @@ pub enum StHighlightKind {
 }
 
 impl StHighlightKind {
-    pub fn to_format(self) -> Format<Font> {
-        let color = match self {
-            StHighlightKind::Keyword => Some(StudioTheme::ACCENT_PURPLE),
-            StHighlightKind::Literal => Some(StudioTheme::ACCENT_AMBER),
-            StHighlightKind::Operator => Some(StudioTheme::ACCENT_CYAN),
-            StHighlightKind::Identifier => Some(StudioTheme::TEXT_PRIMARY),
-            StHighlightKind::Comment => Some(Color::from_rgb(0.45, 0.55, 0.50)),
+    pub fn to_format(self, theme: &iced::Theme) -> Format<Font> {
+        let color = if StudioTheme::is_dark(theme) {
+            match self {
+                StHighlightKind::Keyword => Some(StudioTheme::ACCENT_PURPLE),
+                StHighlightKind::Literal => Some(StudioTheme::ACCENT_AMBER),
+                StHighlightKind::Operator => Some(StudioTheme::ACCENT_CYAN),
+                StHighlightKind::Identifier => Some(StudioTheme::TEXT_PRIMARY),
+                StHighlightKind::Comment => Some(Color::from_rgb(0.45, 0.55, 0.50)),
+            }
+        } else {
+            match self {
+                StHighlightKind::Keyword => Some(Color::from_rgb(0.486, 0.227, 0.929)),
+                StHighlightKind::Literal => Some(Color::from_rgb(0.706, 0.325, 0.035)),
+                StHighlightKind::Operator => Some(Color::from_rgb(0.008, 0.518, 0.780)),
+                StHighlightKind::Identifier => Some(StudioTheme::text_primary(theme)),
+                StHighlightKind::Comment => Some(Color::from_rgb(0.278, 0.333, 0.412)),
+            }
         };
         Format { color, font: None }
+    }
+}
+
+/// Returns `true` if `ident` appears in `source` as a standalone identifier
+/// (not adjacent to ASCII alphanumeric or `_` characters).
+pub fn contains_identifier(source: &str, ident: &str) -> bool {
+    if ident.is_empty() {
+        return false;
+    }
+    let bytes = source.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = source[start..].find(ident) {
+        let idx = start + rel;
+        let end = idx + ident.len();
+        let before_ok = idx == 0 || {
+            let b = bytes[idx - 1];
+            !b.is_ascii_alphanumeric() && b != b'_'
+        };
+        let after_ok = end == bytes.len() || {
+            let b = bytes[end];
+            !b.is_ascii_alphanumeric() && b != b'_'
+        };
+        if before_ok && after_ok {
+            return true;
+        }
+        start = idx + ident.len().max(1);
+    }
+    false
+}
+
+fn tokenize_code_segment(
+    segment: &str,
+    offset: usize,
+    spans: &mut Vec<(Range<usize>, StHighlightKind)>,
+) {
+    if segment.is_empty() {
+        return;
+    }
+    if let Ok((toks, ranges)) = tokenize_with_spans(segment, "line") {
+        for (tok, range) in toks.into_iter().zip(ranges) {
+            spans.push((
+                (offset + range.start)..(offset + range.end),
+                classify_st_token(&tok),
+            ));
+        }
     }
 }
 
@@ -56,17 +111,40 @@ impl highlighter::Highlighter for StSyntaxHighlighter {
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         let mut spans = Vec::new();
-        if let Some(comment_idx) = line.find("//").or_else(|| line.find("(*")) {
-            let code_part = &line[..comment_idx];
-            if let Ok((toks, ranges)) = tokenize_with_spans(code_part, "line") {
-                for (tok, range) in toks.into_iter().zip(ranges) {
-                    spans.push((range, classify_st_token(&tok)));
+        let mut pos = 0;
+        let len = line.len();
+        while pos < len {
+            let rest = &line[pos..];
+            let next_line_comment = rest.find("//");
+            let next_block_comment = rest.find("(*");
+            match (next_line_comment, next_block_comment) {
+                (Some(lc), Some(bc)) if lc < bc => {
+                    tokenize_code_segment(&rest[..lc], pos, &mut spans);
+                    spans.push(((pos + lc)..len, StHighlightKind::Comment));
+                    break;
                 }
-            }
-            spans.push((comment_idx..line.len(), StHighlightKind::Comment));
-        } else if let Ok((toks, ranges)) = tokenize_with_spans(line, "line") {
-            for (tok, range) in toks.into_iter().zip(ranges) {
-                spans.push((range, classify_st_token(&tok)));
+                (Some(lc), None) => {
+                    tokenize_code_segment(&rest[..lc], pos, &mut spans);
+                    spans.push(((pos + lc)..len, StHighlightKind::Comment));
+                    break;
+                }
+                (_, Some(bc)) => {
+                    tokenize_code_segment(&rest[..bc], pos, &mut spans);
+                    let comment_start = pos + bc;
+                    let after_open = comment_start + 2;
+                    if let Some(close_rel) = line[after_open..].find("*)") {
+                        let comment_end = after_open + close_rel + 2;
+                        spans.push((comment_start..comment_end, StHighlightKind::Comment));
+                        pos = comment_end;
+                    } else {
+                        spans.push((comment_start..len, StHighlightKind::Comment));
+                        break;
+                    }
+                }
+                (None, None) => {
+                    tokenize_code_segment(rest, pos, &mut spans);
+                    break;
+                }
             }
         }
         self.current_line += 1;
@@ -196,12 +274,10 @@ pub fn render_st_editor<'a>(
         text(format!("Ln {}, Col {}", cursor_line + 1, cursor_col + 1))
             .size(11)
             .font(Font::MONOSPACE)
-            .color(StudioTheme::TEXT_SECONDARY),
+            .style(StudioTheme::text_secondary_style),
     )
     .padding([4, 8])
-    .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-        1.0, 1.0, 1.0, 0.05,
-    )));
+    .style(StudioTheme::subtle_pill_style);
 
     let pou_name = name.to_string();
     let header = row![
@@ -250,7 +326,7 @@ pub fn render_st_editor<'a>(
         .on_action(move |action| Message::StEditorAction(pou_name.clone(), action))
         .font(Font::MONOSPACE)
         .size(13)
-        .highlight_with::<StSyntaxHighlighter>((), |highlight, _theme| highlight.to_format())
+        .highlight_with::<StSyntaxHighlighter>((), |highlight, theme| highlight.to_format(theme))
         .padding(12);
 
     let editor_row = row![gutter_col, editor_widget]
@@ -281,7 +357,7 @@ pub fn render_st_editor<'a>(
     if let Some(rt) = runtime {
         let mut found_any = false;
         for tag in rt.tags.tags() {
-            if source_str.contains(&tag.name) {
+            if contains_identifier(&source_str, &tag.name) {
                 found_any = true;
                 let val_str = rt
                     .read_value(&tag.name)
@@ -389,5 +465,36 @@ mod tests {
     fn test_render_st_editor_runs_cleanly() {
         let content = text_editor::Content::with_text("x := 42;\nIF x > 10 THEN\n  y := 1;\nEND_IF;");
         let _element = render_st_editor("test_st", &content, None, UiLanguage::En);
+    }
+
+    #[test]
+    fn test_contains_identifier_respects_word_boundaries() {
+        assert!(contains_identifier("Motor_Run := TRUE;", "Motor_Run"));
+        assert!(contains_identifier("IF (x > 1) THEN", "x"));
+        assert!(!contains_identifier("Motor_Running := TRUE;", "Motor_Run"));
+        assert!(!contains_identifier("IF Tank_Level > 50 THEN", "IF_Tank"));
+        assert!(!contains_identifier("END_PROGRAM", "OR"));
+        assert!(!contains_identifier("foo", ""));
+    }
+
+    #[test]
+    fn test_highlight_line_closes_inline_block_comment() {
+        use iced::advanced::text::highlighter::Highlighter;
+        let mut hl = StSyntaxHighlighter::new(&());
+        let line = "(* note *) x := 42;";
+        let spans: Vec<(Range<usize>, StHighlightKind)> = hl.highlight_line(line).collect();
+        assert!(spans.contains(&(0..10, StHighlightKind::Comment)));
+        assert!(spans.iter().any(|(r, k)| &line[r.clone()] == "x" && *k == StHighlightKind::Identifier));
+        assert!(spans.iter().any(|(r, k)| &line[r.clone()] == "42" && *k == StHighlightKind::Literal));
+    }
+
+    #[test]
+    fn test_st_highlight_light_theme_uses_dark_identifier() {
+        let fmt_light = StHighlightKind::Identifier.to_format(&iced::Theme::Light);
+        let col = fmt_light.color.unwrap_or(Color::WHITE);
+        assert!(col.r < 0.25 && col.g < 0.25 && col.b < 0.30);
+
+        let fmt_dark = StHighlightKind::Identifier.to_format(&iced::Theme::Dark);
+        assert_eq!(fmt_dark.color, Some(StudioTheme::TEXT_PRIMARY));
     }
 }

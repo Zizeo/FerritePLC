@@ -48,6 +48,8 @@ impl TrendChannel {
 pub struct TrendPlotter {
     pub start_time: Instant,
     pub paused: bool,
+    pub paused_at_s: Option<f64>,
+    pause_started: Option<Instant>,
     pub time_window_s: f64,
     pub channels: HashMap<String, TrendChannel>,
     pub new_channel_tag: String,
@@ -88,6 +90,8 @@ impl Default for TrendPlotter {
         Self {
             start_time: Instant::now(),
             paused: false,
+            paused_at_s: None,
+            pause_started: None,
             time_window_s: 30.0,
             channels,
             new_channel_tag: String::new(),
@@ -96,12 +100,34 @@ impl Default for TrendPlotter {
 }
 
 impl TrendPlotter {
+    /// Returns the active oscilloscope clock in seconds, frozen when paused.
+    pub fn current_time_s(&self) -> f64 {
+        self.paused_at_s
+            .unwrap_or_else(|| self.start_time.elapsed().as_secs_f64())
+    }
+
+    /// Toggles pause while freezing the time axis and shifting `start_time` on resume
+    /// so no gap appears in the waveform.
+    pub fn toggle_pause(&mut self) {
+        if self.paused {
+            if let Some(started) = self.pause_started.take() {
+                self.start_time += started.elapsed();
+            }
+            self.paused_at_s = None;
+            self.paused = false;
+        } else {
+            self.paused_at_s = Some(self.start_time.elapsed().as_secs_f64());
+            self.pause_started = Some(Instant::now());
+            self.paused = true;
+        }
+    }
+
     /// Samples current values from live `PlcRuntime` into the trend channels.
     pub fn sample(&mut self, rt: &PlcRuntime) {
         if self.paused {
             return;
         }
-        let now_s = self.start_time.elapsed().as_secs_f64();
+        let now_s = self.current_time_s();
         let max_age = self.time_window_s * 1.5;
 
         // Auto-sample standard PID/corrector channels from first active corrector FB
@@ -158,7 +184,15 @@ impl TrendPlotter {
     }
 
     pub fn clear_all(&mut self) {
-        self.start_time = Instant::now();
+        let now = Instant::now();
+        self.start_time = now;
+        if self.paused {
+            self.paused_at_s = Some(0.0);
+            self.pause_started = Some(now);
+        } else {
+            self.paused_at_s = None;
+            self.pause_started = None;
+        }
         for ch in self.channels.values_mut() {
             ch.clear();
         }
@@ -168,7 +202,7 @@ impl TrendPlotter {
 pub struct TrendCanvas<'a> {
     pub channels: &'a HashMap<String, TrendChannel>,
     pub time_window_s: f64,
-    pub start_time: Instant,
+    pub now_s: f64,
 }
 
 /// Computes the Y-axis min/max bounds across enabled channels considering only visible points (`t >= min_x`).
@@ -219,7 +253,7 @@ impl<'a, Message> canvas::Program<Message> for TrendCanvas<'a> {
             StudioTheme::bg_base(theme),
         );
 
-        let now_s = self.start_time.elapsed().as_secs_f64();
+        let now_s = self.now_s;
         let min_x = (now_s - self.time_window_s).max(0.0);
         let max_x = (now_s + 0.5).max(self.time_window_s);
         let dx = (max_x - min_x).max(1.0);
@@ -227,6 +261,7 @@ impl<'a, Message> canvas::Program<Message> for TrendCanvas<'a> {
         // Find Y range considering only visible points within the active window
         let (min_y, max_y) = compute_visible_y_range(self.channels.values(), min_x);
         let dy = (max_y - min_y).max(1.0);
+        let axis_label_color = StudioTheme::text_muted(theme);
 
         // Margins for axes
         let pad_left = 48.0_f32;
@@ -256,7 +291,7 @@ impl<'a, Message> canvas::Program<Message> for TrendCanvas<'a> {
             frame.fill_text(canvas::Text {
                 content: format!("{val_label:.1}"),
                 position: Point::new(4.0, y_pos - 6.0),
-                color: StudioTheme::TEXT_MUTED,
+                color: axis_label_color,
                 size: iced::Pixels(10.0),
                 ..Default::default()
             });
@@ -274,13 +309,13 @@ impl<'a, Message> canvas::Program<Message> for TrendCanvas<'a> {
             frame.fill_text(canvas::Text {
                 content: format!("{t_label:.0}s"),
                 position: Point::new(x_pos - 10.0, pad_top + plot_h + 6.0),
-                color: StudioTheme::TEXT_MUTED,
+                color: axis_label_color,
                 size: iced::Pixels(10.0),
                 ..Default::default()
             });
         }
 
-        // 3. Draw Channel Data Lines
+        // 3. Draw Channel Data Lines (clipped cleanly to the plot area)
         for ch in self.channels.values() {
             if !ch.enabled || ch.points.len() < 2 {
                 continue;
@@ -288,14 +323,30 @@ impl<'a, Message> canvas::Program<Message> for TrendCanvas<'a> {
 
             let path = Path::new(|builder| {
                 let mut started = false;
+                let mut prev: Option<[f64; 2]> = None;
                 for &[t, val] in &ch.points {
-                    if t < min_x - 1.0 {
+                    if t < min_x {
+                        prev = Some([t, val]);
                         continue;
+                    }
+                    if t > max_x {
+                        break;
+                    }
+                    if !started
+                        && let Some([pt, pval]) = prev
+                        && t > pt
+                    {
+                        let frac = ((min_x - pt) / (t - pt)).clamp(0.0, 1.0);
+                        let interp_y = pval + (val - pval) * frac;
+                        let norm_y = ((interp_y - min_y) / dy) as f32;
+                        let py = pad_top + plot_h * (1.0 - norm_y.clamp(0.0, 1.0));
+                        builder.move_to(Point::new(pad_left, py));
+                        started = true;
                     }
                     let norm_x = ((t - min_x) / dx) as f32;
                     let norm_y = ((val - min_y) / dy) as f32;
 
-                    let px = pad_left + norm_x * plot_w;
+                    let px = pad_left + norm_x.clamp(0.0, 1.0) * plot_w;
                     let py = pad_top + plot_h * (1.0 - norm_y.clamp(0.0, 1.0));
 
                     if !started {
@@ -304,6 +355,7 @@ impl<'a, Message> canvas::Program<Message> for TrendCanvas<'a> {
                     } else {
                         builder.line_to(Point::new(px, py));
                     }
+                    prev = Some([t, val]);
                 }
             });
 
@@ -340,5 +392,29 @@ mod tests {
         let (min_y2, max_y2) = compute_visible_y_range(&[ch2], 10.0);
         assert_eq!(min_y2, 0.0);
         assert_eq!(max_y2, 250.0);
+    }
+
+    #[test]
+    fn test_trend_pause_freezes_clock_and_resumes_continuously() {
+        let mut plotter = TrendPlotter::default();
+        assert!(!plotter.paused);
+        assert!(plotter.paused_at_s.is_none());
+
+        plotter.toggle_pause();
+        assert!(plotter.paused);
+        let frozen_t1 = plotter.current_time_s();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let frozen_t2 = plotter.current_time_s();
+        assert!((frozen_t2 - frozen_t1).abs() < f64::EPSILON);
+
+        plotter.toggle_pause();
+        assert!(!plotter.paused);
+        let resumed_t = plotter.current_time_s();
+        assert!(resumed_t >= frozen_t1 && resumed_t < frozen_t1 + 0.02);
+
+        plotter.toggle_pause();
+        plotter.clear_all();
+        assert_eq!(plotter.paused_at_s, Some(0.0));
+        assert_eq!(plotter.current_time_s(), 0.0);
     }
 }

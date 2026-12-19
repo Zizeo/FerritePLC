@@ -59,10 +59,10 @@ impl FerriteStudioApp {
         is_active_selection: bool,
         on_press: Option<Message>,
     ) -> Element<'a, Message> {
-        let mut item_row = row![text(label).size(12).color(if on_press.is_some() {
-            StudioTheme::TEXT_PRIMARY
+        let mut item_row = row![text(label).size(12).style(if on_press.is_some() {
+            StudioTheme::text_primary_style
         } else {
-            StudioTheme::TEXT_MUTED
+            StudioTheme::text_muted_style
         }),]
         .align_y(Alignment::Center);
 
@@ -72,7 +72,7 @@ impl FerriteStudioApp {
 
         if let Some(sc) = shortcut {
             item_row = item_row.push(iced::widget::Space::with_width(Length::Fill));
-            item_row = item_row.push(text(sc).size(10).color(StudioTheme::TEXT_MUTED));
+            item_row = item_row.push(text(sc).size(10).style(StudioTheme::text_muted_style));
         } else {
             item_row = item_row.push(iced::widget::Space::with_width(Length::Fill));
         }
@@ -444,6 +444,8 @@ impl FerriteStudioApp {
             });
         }
 
+        root_col = root_col.push(self.view_status_bar());
+
         let base_content: Element<'_, Message> = container(root_col)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -459,7 +461,7 @@ impl FerriteStudioApp {
                     text(crate::tr!("dialog.confirm_close.title", self.ui_lang)).size(16),
                     text(crate::tr!("dialog.confirm_close.message", self.ui_lang))
                         .size(13)
-                        .color(StudioTheme::TEXT_SECONDARY)
+                        .style(StudioTheme::text_secondary_style)
                         .wrapping(iced::widget::text::Wrapping::Word),
                     row![
                         button(
@@ -504,20 +506,24 @@ impl FerriteStudioApp {
             .width(Length::Shrink)
             .max_width(540);
 
-            return container(
-                container(modal_content)
+            let backdrop = mouse_area(
+                container(iced::widget::Space::with_width(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.55))),
+                        ..Default::default()
+                    }),
             )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.65))),
-                ..Default::default()
-            })
-            .into();
+            .on_press(Message::ConfirmCloseCancel);
+
+            let centered = container(modal_content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill);
+
+            return stack![base_content, backdrop, centered].into();
         }
 
         if let Some((ref _pou_name, ref elements)) = self.sfc_delete_modal {
@@ -556,7 +562,7 @@ impl FerriteStudioApp {
                     text(crate::tr!("dialog.sfc_delete.title", self.ui_lang)).size(16),
                     text(msg)
                         .size(13)
-                        .color(StudioTheme::TEXT_SECONDARY)
+                        .style(StudioTheme::text_secondary_style)
                         .wrapping(iced::widget::text::Wrapping::Word),
                     row![
                         button(
@@ -589,20 +595,24 @@ impl FerriteStudioApp {
             .width(Length::Shrink)
             .max_width(560);
 
-            return container(
-                container(modal_content)
+            let backdrop = mouse_area(
+                container(iced::widget::Space::with_width(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.55))),
+                        ..Default::default()
+                    }),
             )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.65))),
-                ..Default::default()
-            })
-            .into();
+            .on_press(Message::SfcCancelDeleteSelected);
+
+            let centered = container(modal_content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill);
+
+            return stack![base_content, backdrop, centered].into();
         }
 
         if let Some(ref pou_name) = self.confirm_clear_modal {
@@ -613,7 +623,7 @@ impl FerriteStudioApp {
                     text(crate::tr!("dialog.confirm_clear.title", self.ui_lang)).size(16),
                     text(msg)
                         .size(13)
-                        .color(StudioTheme::TEXT_SECONDARY)
+                        .style(StudioTheme::text_secondary_style)
                         .wrapping(iced::widget::text::Wrapping::Word),
                     row![
                         button(
@@ -646,20 +656,24 @@ impl FerriteStudioApp {
             .width(Length::Shrink)
             .max_width(520);
 
-            container(
-                container(modal_content)
+            let backdrop = mouse_area(
+                container(iced::widget::Space::with_width(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.55))),
+                        ..Default::default()
+                    }),
             )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.65))),
-                ..Default::default()
-            })
-            .into()
+            .on_press(Message::CancelClearPou);
+
+            let centered = container(modal_content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill);
+
+            stack![base_content, backdrop, centered].into()
         } else if let Some(active) = self.active_menu {
             let backdrop = column![
                 iced::widget::Space::with_height(34.0),
@@ -749,18 +763,16 @@ impl FerriteStudioApp {
                 text(if self.sim_running { "RUN" } else { "PAUSED" })
                     .size(11)
                     .color(status_dot_color),
-                text("|").size(11).color(StudioTheme::BORDER_CARD),
+                text("|").size(11).style(StudioTheme::divider_text_style),
                 text(format!("#{scan_count}  {time_ms}ms  {duration_us}us"))
                     .size(11)
-                    .color(StudioTheme::TEXT_SECONDARY),
+                    .style(StudioTheme::text_secondary_style),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
         )
         .padding([4, 10])
-        .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-            1.0, 1.0, 1.0, 0.05,
-        )));
+        .style(StudioTheme::subtle_pill_style);
 
         let run_btn = button(
             text(if self.sim_running {
@@ -813,39 +825,70 @@ impl FerriteStudioApp {
             .style(StudioTheme::secondary_button)
             .padding([8, 16]);
 
-        let undo_btn = button(text("< Undo").size(11))
+        let undo_label = format!("↶ {}", crate::tr!("toolbar.undo", self.ui_lang));
+        let undo_btn = iced::widget::tooltip(
+            button(
+                text(undo_label)
+                    .size(11)
+                    .shaping(iced::widget::text::Shaping::Advanced),
+            )
             .on_press_maybe(if self.can_undo() {
                 Some(Message::Undo)
             } else {
                 None
             })
             .style(StudioTheme::ghost_button)
-            .padding([8, 14]);
+            .padding([8, 12]),
+            container(text("Ctrl+Z").size(11))
+                .padding([4, 7])
+                .style(StudioTheme::tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(4);
 
-        let redo_btn = button(text("Redo >").size(11))
+        let redo_label = format!("{} ↷", crate::tr!("toolbar.redo", self.ui_lang));
+        let redo_btn = iced::widget::tooltip(
+            button(
+                text(redo_label)
+                    .size(11)
+                    .shaping(iced::widget::text::Shaping::Advanced),
+            )
             .on_press_maybe(if self.can_redo() {
                 Some(Message::Redo)
             } else {
                 None
             })
             .style(StudioTheme::ghost_button)
-            .padding([8, 14]);
+            .padding([8, 12]),
+            container(text("Ctrl+Y").size(11))
+                .padding([4, 7])
+                .style(StudioTheme::tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(4);
 
         let scenarios_btn = button(text(crate::tr!("toolbar.scenarios", self.ui_lang)).size(12))
             .on_press(Message::RunScenarios)
             .style(StudioTheme::secondary_button)
             .padding([8, 16]);
 
-        let lang_btn = button(text(self.ui_lang.code()).size(11))
-            .on_press(Message::SetLanguage(match self.ui_lang {
-                UiLanguage::En => UiLanguage::Fr,
-                UiLanguage::Fr => UiLanguage::De,
-                UiLanguage::De => UiLanguage::Es,
-                UiLanguage::Es => UiLanguage::It,
-                UiLanguage::It => UiLanguage::En,
-            }))
-            .style(StudioTheme::ghost_button)
-            .padding([6, 10]);
+        let lang_btn = iced::widget::tooltip(
+            button(text(self.ui_lang.code()).size(11))
+                .on_press(Message::SetLanguage(match self.ui_lang {
+                    UiLanguage::En => UiLanguage::Fr,
+                    UiLanguage::Fr => UiLanguage::De,
+                    UiLanguage::De => UiLanguage::Es,
+                    UiLanguage::Es => UiLanguage::It,
+                    UiLanguage::It => UiLanguage::En,
+                }))
+                .style(StudioTheme::ghost_button)
+                .padding([6, 10]),
+            container(text(self.ui_lang.display_name()).size(11))
+                .padding([4, 7])
+                .style(StudioTheme::tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(4);
 
         let menu_bar = row![
             mouse_area(
@@ -1051,21 +1094,48 @@ impl FerriteStudioApp {
     }
 
     fn view_left_explorer_body(&self) -> Element<'_, Message> {
-        let filter_input = text_input(
-            self.ui_lang.tr("Filter POUs...", "Filtrer POU..."),
-            &self.pou_filter_text,
-        )
-        .on_input(Message::PouFilterTextChanged)
-        .padding(8)
-        .style(StudioTheme::styled_input);
+        let filter_row: Element<'_, Message> = if self.pou_filter_text.is_empty() {
+            text_input(
+                self.ui_lang.tr("Filter POUs...", "Filtrer POU..."),
+                &self.pou_filter_text,
+            )
+            .on_input(Message::PouFilterTextChanged)
+            .padding(8)
+            .style(StudioTheme::styled_input)
+            .into()
+        } else {
+            row![
+                text_input(
+                    self.ui_lang.tr("Filter POUs...", "Filtrer POU..."),
+                    &self.pou_filter_text,
+                )
+                .on_input(Message::PouFilterTextChanged)
+                .padding(8)
+                .width(Length::Fill)
+                .style(StudioTheme::styled_input),
+                button(
+                    text(crate::icons::icon_close())
+                        .size(11)
+                        .shaping(iced::widget::text::Shaping::Advanced),
+                )
+                .on_press(Message::PouFilterTextChanged(String::new()))
+                .style(StudioTheme::ghost_button)
+                .padding([6, 8]),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+        };
 
         let query = self.pou_filter_text.to_lowercase();
         let mut pou_list = column![].spacing(4);
+        let mut matched_pous = 0usize;
 
         for p in &self.project.manifest.pous {
             if !query.is_empty() && !p.name.to_lowercase().contains(&query) {
                 continue;
             }
+            matched_pous += 1;
             let is_active = self.active_tab == WorkspaceTab::Pou(p.name.clone());
             let (badge_txt, badge_color) = match p.language {
                 LanguageKind::Ld => ("LD", StudioTheme::ACCENT_CYAN),
@@ -1088,9 +1158,7 @@ impl FerriteStudioApp {
                 let rename_row = row![
                     container(text(badge_txt).size(10).color(badge_color))
                         .padding([2, 5])
-                        .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                            1.0, 1.0, 1.0, 0.05
-                        ))),
+                        .style(StudioTheme::subtle_pill_style),
                     text_input("POU Name", current_val)
                         .on_input(Message::PouRenameInputChanged)
                         .on_submit(Message::ConfirmRenamePou)
@@ -1124,13 +1192,14 @@ impl FerriteStudioApp {
                 } else {
                     p.name.clone()
                 };
+                let base_font = crate::resolve_app_font();
                 let name_font = if is_dirty {
                     iced::Font {
                         style: iced::font::Style::Italic,
-                        ..iced::Font::DEFAULT
+                        ..base_font
                     }
                 } else {
-                    iced::Font::DEFAULT
+                    base_font
                 };
 
                 let is_dragging =
@@ -1141,9 +1210,7 @@ impl FerriteStudioApp {
                     row![
                         container(text(badge_txt).size(10).color(badge_color))
                             .padding([2, 6])
-                            .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                                1.0, 1.0, 1.0, 0.05
-                            ))),
+                            .style(StudioTheme::subtle_pill_style),
                         text(display_name)
                             .size(12)
                             .font(name_font)
@@ -1195,11 +1262,20 @@ impl FerriteStudioApp {
                     .on_release(Message::PouDragDropped)
                     .on_right_press(Message::OpenPouContextMenu(p_ctx));
 
+                let tip_text = format!(
+                    "{} ({}){}",
+                    p.name,
+                    badge_txt,
+                    if is_dirty { " *" } else { "" }
+                );
                 let tooltip_item = iced::widget::tooltip(
                     pou_item,
-                    text(p.name.clone()).size(11),
+                    container(text(tip_text).size(11))
+                        .padding([4, 8])
+                        .style(StudioTheme::tooltip_style),
                     iced::widget::tooltip::Position::Right,
-                );
+                )
+                .gap(6);
 
                 if self.pou_context_menu.as_deref() == Some(&p.name) {
                     let p_save = p.name.clone();
@@ -1263,10 +1339,22 @@ impl FerriteStudioApp {
             }
         }
 
+        if matched_pous == 0 {
+            pou_list = pou_list.push(
+                container(
+                    text(self.ui_lang.tr("No matching POUs", "Aucun POU correspondant"))
+                        .size(11)
+                        .style(StudioTheme::text_muted_style),
+                )
+                .padding([8, 6]),
+            );
+        }
+
         // Add POU Section
         let add_pou_row = row![
             text_input("Name", &self.new_pou_name)
                 .on_input(Message::NewPouNameChanged)
+                .on_submit(Message::AddPouClicked)
                 .width(Length::Fill)
                 .padding([4, 6])
                 .style(StudioTheme::styled_input),
@@ -1328,7 +1416,7 @@ impl FerriteStudioApp {
         .padding([6, 10]);
 
         column![
-            filter_input,
+            filter_row,
             scrollable(pou_list).height(Length::Fill),
             text(self.ui_lang.tr("+ Add POU", "+ Ajouter POU"))
                 .size(11)
@@ -1419,13 +1507,38 @@ impl FerriteStudioApp {
     }
 
     fn view_right_io_body(&self) -> Element<'_, Message> {
-        let filter_input = text_input(
-            self.ui_lang.tr("Filter tags...", "Filtrer variables..."),
-            &self.io_filter_text,
-        )
-        .on_input(Message::IoFilterTextChanged)
-        .padding(8)
-        .style(StudioTheme::styled_input);
+        let filter_row: Element<'_, Message> = if self.io_filter_text.is_empty() {
+            text_input(
+                self.ui_lang.tr("Filter tags...", "Filtrer variables..."),
+                &self.io_filter_text,
+            )
+            .on_input(Message::IoFilterTextChanged)
+            .padding(8)
+            .style(StudioTheme::styled_input)
+            .into()
+        } else {
+            row![
+                text_input(
+                    self.ui_lang.tr("Filter tags...", "Filtrer variables..."),
+                    &self.io_filter_text,
+                )
+                .on_input(Message::IoFilterTextChanged)
+                .padding(8)
+                .width(Length::Fill)
+                .style(StudioTheme::styled_input),
+                button(
+                    text(crate::icons::icon_close())
+                        .size(11)
+                        .shaping(iced::widget::text::Shaping::Advanced),
+                )
+                .on_press(Message::IoFilterTextChanged(String::new()))
+                .style(StudioTheme::ghost_button)
+                .padding([6, 8]),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+        };
 
         let area_selectors = row![
             button(text("ALL").size(10))
@@ -1472,6 +1585,7 @@ impl FerriteStudioApp {
         .spacing(4);
 
         let mut tags_list = column![].spacing(4);
+        let mut matched_tags = 0usize;
 
         if let Some(ref rt) = self.runtime {
             let query = self.io_filter_text.to_lowercase();
@@ -1491,6 +1605,7 @@ impl FerriteStudioApp {
                 if !query.is_empty() && !tag.name.to_lowercase().contains(&query) {
                     continue;
                 }
+                matched_tags += 1;
 
                 let val = if let Some(addr) = tag.address {
                     rt.process_image
@@ -1507,15 +1622,35 @@ impl FerriteStudioApp {
                 let t_name = tag.name.clone();
 
                 let interactive_val: Element<'_, Message> = match &val {
-                    IecValue::Bool(b) => button(text(if *b { "TRUE" } else { "FALSE" }).size(10.5))
+                    IecValue::Bool(b) => {
+                        let is_forced = tag.forced.is_some();
+                        let label = if is_forced {
+                            format!(
+                                "{} {}",
+                                if *b { "TRUE" } else { "FALSE" },
+                                crate::icons::icon_lock()
+                            )
+                        } else if *b {
+                            "TRUE".to_string()
+                        } else {
+                            "FALSE".to_string()
+                        };
+                        button(
+                            text(label)
+                                .size(10.5)
+                                .shaping(iced::widget::text::Shaping::Advanced),
+                        )
                         .on_press(Message::ToggleForceTag(t_name))
-                        .style(if *b {
+                        .style(if is_forced {
+                            StudioTheme::danger_button
+                        } else if *b {
                             StudioTheme::success_button
                         } else {
                             StudioTheme::secondary_button
                         })
                         .padding([2, 6])
-                        .into(),
+                        .into()
+                    }
                     _ => {
                         let is_forced = tag.forced.is_some();
                         let display_val = match &val {
@@ -1569,8 +1704,22 @@ impl FerriteStudioApp {
             }
         }
 
+        if matched_tags == 0 {
+            tags_list = tags_list.push(
+                container(
+                    text(
+                        self.ui_lang
+                            .tr("No matching tags", "Aucune variable correspondante"),
+                    )
+                    .size(11)
+                    .style(StudioTheme::text_muted_style),
+                )
+                .padding([8, 6]),
+            );
+        }
+
         column![
-            filter_input,
+            filter_row,
             area_selectors,
             analog_force_row,
             scrollable(
@@ -1766,9 +1915,14 @@ impl FerriteStudioApp {
     fn view_bottom_dock(&self) -> Element<'_, Message> {
         let tabs = self.view_bottom_dock_tabs(false);
         container(
-            column![tabs, self.view_bottom_dock_content(),]
-                .spacing(10)
-                .padding([8, 16]),
+            column![
+                tabs,
+                container(self.view_bottom_dock_content())
+                    .width(Length::Fill)
+                    .height(Length::Fixed(215.0)),
+            ]
+            .spacing(8)
+            .padding([8, 16]),
         )
         .style(StudioTheme::header_container_style)
         .width(Length::Fill)
@@ -1854,6 +2008,103 @@ impl FerriteStudioApp {
         }
     }
 
+    fn view_status_bar(&self) -> Element<'_, Message> {
+        let lower = self.status_banner.to_lowercase();
+        let dot_color = if lower.contains("fail")
+            || lower.contains("error")
+            || lower.contains("invalid")
+            || lower.contains("erreur")
+            || lower.contains("échec")
+        {
+            StudioTheme::ACCENT_ROSE
+        } else if lower.contains("warn") || lower.contains("reset") {
+            StudioTheme::ACCENT_AMBER
+        } else if lower.contains("ready")
+            || lower.contains("prêt")
+            || lower.contains("saved")
+            || lower.contains("enregistr")
+            || lower.contains("valid")
+            || lower.contains("pass")
+            || lower.contains("ok")
+        {
+            StudioTheme::ACCENT_EMERALD
+        } else {
+            StudioTheme::ACCENT_CYAN
+        };
+
+        let status_dot = container(iced::widget::Space::with_width(Length::Fixed(7.0)))
+            .height(Length::Fixed(7.0))
+            .style(move |_theme: &Theme| container::Style {
+                background: Some(Background::Color(dot_color)),
+                border: Border {
+                    radius: Radius::from(4.0),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+
+        let diag_count = self.diagnostics.len();
+        let diag_label = if diag_count == 0 {
+            self.ui_lang.tr("0 issues", "0 problème").to_string()
+        } else if diag_count == 1 {
+            self.ui_lang.tr("1 issue", "1 problème").to_string()
+        } else {
+            match self.ui_lang {
+                UiLanguage::Fr => format!("{diag_count} problèmes"),
+                _ => format!("{diag_count} issues"),
+            }
+        };
+        let diag_color = if diag_count == 0 {
+            StudioTheme::ACCENT_EMERALD
+        } else {
+            StudioTheme::ACCENT_ROSE
+        };
+        let diag_btn = button(text(diag_label).size(10.5).color(diag_color))
+            .on_press(Message::SelectBottomTab(BottomDockTab::Diagnostics))
+            .style(StudioTheme::ghost_button)
+            .padding([1, 6]);
+
+        let save_badge = if self.modified {
+            container(
+                text(self.ui_lang.tr("Modified", "Modifié"))
+                    .size(10.0)
+                    .color(StudioTheme::ACCENT_AMBER),
+            )
+            .padding([1, 7])
+            .style(StudioTheme::subtle_badge_style(Color::from_rgba(
+                0.961, 0.620, 0.043, 0.16,
+            )))
+        } else {
+            container(
+                text(self.ui_lang.tr("Saved", "Enregistré"))
+                    .size(10.0)
+                    .style(StudioTheme::text_muted_style),
+            )
+            .padding([1, 7])
+            .style(StudioTheme::subtle_pill_style)
+        };
+
+        container(
+            row![
+                status_dot,
+                text(&self.status_banner)
+                    .size(11)
+                    .style(StudioTheme::text_secondary_style),
+                iced::widget::Space::with_width(Length::Fill),
+                diag_btn,
+                save_badge,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
+        )
+        .padding([3, 14])
+        .width(Length::Fill)
+        .height(Length::Fixed(24.0))
+        .style(StudioTheme::header_container_style)
+        .into()
+    }
+
     fn view_bottom_dock_content(&self) -> Element<'_, Message> {
         match self.bottom_dock_tab {
             BottomDockTab::Diagnostics => {
@@ -1921,7 +2172,7 @@ impl FerriteStudioApp {
                         "Points d'Arrêt de Mise en Service",
                     ))
                     .size(11.5)
-                    .color(StudioTheme::TEXT_PRIMARY),
+                    .style(StudioTheme::text_primary_style),
                     count_badge,
                     iced::widget::Space::with_width(Length::Fill),
                 ]
@@ -2058,30 +2309,32 @@ impl FerriteStudioApp {
                 let bp_card = container(
                     column![
                         header_row,
-                        scrollable(bp_items).height(52),
+                        scrollable(bp_items).height(Length::Fill),
                         mode_selector,
                         bp_add_form,
                     ]
-                    .spacing(6),
+                    .spacing(6)
+                    .height(Length::Fill),
                 )
                 .padding([8, 12])
                 .width(Length::FillPortion(1))
-                .height(160)
+                .height(Length::Fill)
                 .style(StudioTheme::card_style);
 
                 let main_row: iced::widget::Row<'_, Message> = row![
                     scrollable(diag_list)
                         .width(Length::FillPortion(1))
-                        .height(160),
+                        .height(Length::Fill),
                     iced::widget::Space::with_width(12),
                     bp_card,
                 ]
-                .spacing(8);
+                .spacing(8)
+                .height(Length::Fill);
 
                 Element::from(main_row)
             }
             BottomDockTab::TrendPlotter => {
-                let toolbar = row![
+                let mut toolbar = row![
                     button(
                         text(if self.trend_plotter.paused {
                             self.ui_lang.tr("Resume", "Reprendre")
@@ -2097,18 +2350,80 @@ impl FerriteStudioApp {
                         .on_press(Message::TrendClear)
                         .style(StudioTheme::secondary_button)
                         .padding([4, 8]),
+                    text("|").size(11).style(StudioTheme::divider_text_style),
                 ]
-                .spacing(8);
+                .spacing(6)
+                .align_y(Alignment::Center);
+
+                for win_s in [10.0_f64, 30.0, 60.0] {
+                    let active = (self.trend_plotter.time_window_s - win_s).abs() < 0.5;
+                    toolbar = toolbar.push(
+                        button(text(format!("{win_s:.0}s")).size(10.5))
+                            .on_press(Message::TrendSetWindow(win_s))
+                            .style(StudioTheme::tab_button(active))
+                            .padding([3, 7]),
+                    );
+                }
+
+                toolbar = toolbar.push(iced::widget::Space::with_width(Length::Fill));
+
+                let mut channel_keys: Vec<&String> = self.trend_plotter.channels.keys().collect();
+                channel_keys.sort();
+                for key in channel_keys {
+                    if let Some(ch) = self.trend_plotter.channels.get(key) {
+                        let dot_col = if ch.enabled {
+                            ch.color
+                        } else {
+                            Color { a: 0.25, ..ch.color }
+                        };
+                        let latest_str = ch
+                            .points
+                            .back()
+                            .map(|&[_, v]| format!(" {v:.1}"))
+                            .unwrap_or_default();
+                        let chip_dot = container(iced::widget::Space::with_width(Length::Fixed(7.0)))
+                            .height(Length::Fixed(7.0))
+                            .style(move |_theme: &Theme| container::Style {
+                                background: Some(Background::Color(dot_col)),
+                                border: Border {
+                                    radius: Radius::from(4.0),
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            });
+                        let label_txt = format!("{key}{latest_str}");
+                        toolbar = toolbar.push(
+                            button(
+                                row![
+                                    chip_dot,
+                                    text(label_txt).size(10.5).color(if ch.enabled {
+                                        ch.color
+                                    } else {
+                                        StudioTheme::TEXT_MUTED
+                                    }),
+                                ]
+                                .spacing(4)
+                                .align_y(Alignment::Center),
+                            )
+                            .on_press(Message::TrendToggleChannel(key.clone()))
+                            .style(StudioTheme::ghost_button)
+                            .padding([2, 6]),
+                        );
+                    }
+                }
 
                 let canvas = iced::widget::canvas::Canvas::new(TrendCanvas {
                     channels: &self.trend_plotter.channels,
                     time_window_s: self.trend_plotter.time_window_s,
-                    start_time: self.trend_plotter.start_time,
+                    now_s: self.trend_plotter.current_time_s(),
                 })
                 .width(Length::Fill)
-                .height(130);
+                .height(Length::Fill);
 
-                column![toolbar, canvas].spacing(8).into()
+                column![toolbar, canvas]
+                    .spacing(6)
+                    .height(Length::Fill)
+                    .into()
             }
             BottomDockTab::Alarms => render_alarms_panel(self.runtime.as_ref(), self.ui_lang),
             BottomDockTab::Modbus => {
@@ -2162,12 +2477,10 @@ impl FerriteStudioApp {
                         container(
                             text("Server Inactive")
                                 .size(11)
-                                .color(StudioTheme::TEXT_MUTED)
+                                .style(StudioTheme::text_muted_style)
                         )
-                        .padding([2, 6])
-                        .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                            1.0, 1.0, 1.0, 0.04,
-                        )))
+                        .padding([2, 8])
+                        .style(StudioTheme::subtle_pill_style)
                     ]
                     .into()
                 };
@@ -2184,7 +2497,7 @@ impl FerriteStudioApp {
                         .align_y(Alignment::Center),
                         row![
                             text("Port:").size(12),
-                            text_input("5020", &self.modbus_port.to_string())
+                            text_input("5020", &self.modbus_port_input)
                                 .on_input(Message::ModbusPortChanged)
                                 .width(70)
                                 .padding([4, 6])
@@ -2432,7 +2745,7 @@ impl FerriteStudioApp {
                         let addr = st.station_address;
                         let r = row![
                             text(format!("#{addr}")).size(11).color(StudioTheme::ACCENT_CYAN).width(Length::Fixed(42.0)),
-                            text(st.name.clone()).size(11).color(StudioTheme::TEXT_PRIMARY).width(Length::FillPortion(2)),
+                            text(st.name.clone()).size(11).style(StudioTheme::text_primary_style).width(Length::FillPortion(2)),
                             text(st.state.label()).size(11).color(st_color).width(Length::FillPortion(2)),
                             text(format!(
                                 "%IB{}..{} / %QB{}..{}",
@@ -2493,7 +2806,7 @@ impl FerriteStudioApp {
                     text("Raspberry Pi 40-Pin GPIO Hardware Interface")
                         .size(12)
                         .color(StudioTheme::ACCENT_CYAN),
-                    text("|").size(12).color(StudioTheme::BORDER_CARD),
+                    text("|").size(12).style(StudioTheme::divider_text_style),
                     button(text(format!("HAL: {hal_status}")).size(11))
                         .on_press(Message::ToggleHalEnabled)
                         .style(if self.hal_enabled {
@@ -2550,12 +2863,10 @@ impl FerriteStudioApp {
                     let center_pin_badge = container(
                         text(format!("{:>2} | {:<2}", odd.pin_number, even.pin_number))
                             .size(10)
-                            .color(StudioTheme::TEXT_MUTED),
+                            .style(StudioTheme::text_muted_style),
                     )
                     .padding([1, 6])
-                    .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                        1.0, 1.0, 1.0, 0.04,
-                    )));
+                    .style(StudioTheme::subtle_pill_style);
 
                     let pin_row = row![
                         container(odd_widget)

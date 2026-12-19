@@ -726,7 +726,8 @@ impl FerriteStudioApp {
                 Task::none()
             }
             Message::ModbusPortChanged(p_str) => {
-                if let Ok(p) = p_str.parse::<u16>() {
+                self.modbus_port_input = p_str.clone();
+                if let Ok(p) = p_str.trim().parse::<u16>() {
                     self.modbus_port = p;
                 }
                 Task::none()
@@ -764,7 +765,7 @@ impl FerriteStudioApp {
                 Task::none()
             }
             Message::TrendTogglePause => {
-                self.trend_plotter.paused = !self.trend_plotter.paused;
+                self.trend_plotter.toggle_pause();
                 Task::none()
             }
             Message::TrendClear => {
@@ -775,6 +776,10 @@ impl FerriteStudioApp {
                 if let Some(c) = self.trend_plotter.channels.get_mut(&ch) {
                     c.enabled = !c.enabled;
                 }
+                Task::none()
+            }
+            Message::TrendSetWindow(secs) => {
+                self.trend_plotter.time_window_s = secs.clamp(5.0, 300.0);
                 Task::none()
             }
             Message::TraceTagsInputChanged(s) => {

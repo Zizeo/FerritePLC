@@ -218,6 +218,8 @@ pub fn render_symbols_editor<'a>(project: &'a Project, lang: UiLanguage) -> Elem
 
     for (idx, tag) in project.global_tags.tags.iter().enumerate() {
         let addr_str = tag.address.map(|a| a.to_string()).unwrap_or_default();
+        let addr_key = format!("tag.{idx}.addr");
+        let cur_addr_str = get_symbol_buffer(&addr_key).unwrap_or(addr_str);
         let init_val_str = tag.initial_value.to_string();
         let init_key = format!("tag.{idx}.init");
         let cur_init_str = get_symbol_buffer(&init_key).unwrap_or(init_val_str);
@@ -235,8 +237,13 @@ pub fn render_symbols_editor<'a>(project: &'a Project, lang: UiLanguage) -> Elem
             )
             .width(Length::FillPortion(2))
             .style(StudioTheme::styled_pick_list),
-            text_input("%IX0.0", &addr_str)
-                .on_input(move |s| Message::TagAddressChanged(idx, s))
+            text_input("%IX0.0", &cur_addr_str)
+                .on_input(move |s| {
+                    let key = format!("tag.{idx}.addr");
+                    set_symbol_buffer(&key, s.clone());
+                    Message::TagAddressChanged(idx, s)
+                })
+                .on_submit(Message::CommitSymbolBuffer(format!("tag.{idx}.addr")))
                 .width(Length::FillPortion(2))
                 .padding([4, 8])
                 .style(StudioTheme::styled_input),
@@ -371,9 +378,7 @@ pub fn render_symbols_editor<'a>(project: &'a Project, lang: UiLanguage) -> Elem
                         .color(StudioTheme::TEXT_MUTED),
                 )
                 .padding([2, 5])
-                .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                    1.0, 1.0, 1.0, 0.04,
-                ))),
+                .style(StudioTheme::subtle_pill_style),
             ]
             .spacing(6)
             .align_y(Alignment::Center)

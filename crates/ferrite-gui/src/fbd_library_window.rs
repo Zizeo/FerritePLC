@@ -498,15 +498,13 @@ pub fn render_fbd_library_window(app: &FerriteStudioApp) -> Element<'_, Message>
         let section_header = row![
             container(text("Custom").size(10).color(StudioTheme::ACCENT_AMBER))
                 .padding([2, 6])
-                .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                    1.0, 1.0, 1.0, 0.05
-                ))),
+                .style(StudioTheme::subtle_pill_style),
             text(lang.tr(
                 "Custom Blocks (Structured Text)",
                 "Blocs Personnalisés (Texte Structuré)"
             ))
             .size(13)
-            .color(StudioTheme::TEXT_PRIMARY),
+            .style(StudioTheme::text_primary_style),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -544,7 +542,7 @@ pub fn render_fbd_library_window(app: &FerriteStudioApp) -> Element<'_, Message>
                     column![
                         row![
                             text(&item.name).size(12),
-                            text("|").size(11).color(StudioTheme::BORDER_CARD),
+                            text("|").size(11).style(StudioTheme::divider_text_style),
                             text(pin_sig).size(11).color(StudioTheme::ACCENT_AMBER),
                             container(text("ST").size(9).color(StudioTheme::ACCENT_CYAN))
                                 .padding([1, 4])
@@ -622,10 +620,8 @@ pub fn render_fbd_library_window(app: &FerriteStudioApp) -> Element<'_, Message>
         let section_header = row![
             container(text(cat_id).size(10).color(badge_color))
                 .padding([2, 6])
-                .style(StudioTheme::subtle_badge_style(iced::Color::from_rgba(
-                    1.0, 1.0, 1.0, 0.05
-                ))),
-            text(cat_title).size(13).color(StudioTheme::TEXT_PRIMARY),
+                .style(StudioTheme::subtle_pill_style),
+            text(cat_title).size(13).style(StudioTheme::text_primary_style),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -681,7 +677,7 @@ pub fn render_fbd_library_window(app: &FerriteStudioApp) -> Element<'_, Message>
                     column![
                         row![
                             text(item.name).size(12),
-                            text("|").size(11).color(StudioTheme::BORDER_CARD),
+                            text("|").size(11).style(StudioTheme::divider_text_style),
                             text(item.pin_signature)
                                 .size(11)
                                 .color(StudioTheme::ACCENT_CYAN),

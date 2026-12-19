@@ -582,7 +582,7 @@ impl FerriteStudioApp {
                 }
                 if let Some(folder) = dialog.pick_folder() {
                     match self.project.save(&folder) {
-                        Ok(()) => {
+                        Ok(_) => {
                             let twin_err = if !self.digital_twin_load_failed {
                                 self.digital_twin_workspace.save_to_project(&folder).err()
                             } else {
@@ -620,7 +620,7 @@ impl FerriteStudioApp {
                 if let Some(path) = file {
                     match self.project.export_plcopen_xml() {
                         Ok(xml) => match std::fs::write(&path, xml) {
-                            Ok(()) => {
+                            Ok(_) => {
                                 self.status_banner =
                                     format!("PLCopen XML exported to {}", path.display());
                             }
@@ -1045,7 +1045,33 @@ impl FerriteStudioApp {
                 }
                 Task::none()
             }
+            Message::EscapePressed => {
+                if self.active_menu.is_some() || self.active_submenu.is_some() {
+                    self.active_menu = None;
+                    self.active_submenu = None;
+                } else if self.pou_context_menu.is_some() {
+                    self.pou_context_menu = None;
+                } else if self.renaming_pou.is_some() {
+                    self.renaming_pou = None;
+                } else if self.show_close_confirm_modal {
+                    self.show_close_confirm_modal = false;
+                } else if self.sfc_delete_modal.is_some() {
+                    self.sfc_delete_modal = None;
+                } else if self.confirm_clear_modal.is_some() {
+                    self.confirm_clear_modal = None;
+                } else if self.digital_twin_workspace.context_menu.is_some() {
+                    self.digital_twin_workspace.context_menu = None;
+                }
+                Task::none()
+            }
             Message::DeletePressed => {
+                if self.show_close_confirm_modal
+                    || self.sfc_delete_modal.is_some()
+                    || self.confirm_clear_modal.is_some()
+                    || self.renaming_pou.is_some()
+                {
+                    return ControlFlow::Break(Task::none());
+                }
                 if self.digital_twin_workspace.mode == TwinMode::Edit
                     && let Some(sel_id) = self.digital_twin_workspace.selected_id
                     && self.ld_selected.is_none()
@@ -1090,23 +1116,33 @@ impl FerriteStudioApp {
                 if !self.new_pou_name.trim().is_empty() {
                     let name = self.new_pou_name.trim().to_string();
                     let kind = self.new_pou_lang;
-                    if self.project.add_pou(&name, kind).is_ok() {
-                        if let Some(pou_src) = self.project.pous.get(&name).cloned() {
-                            self.saved_pous.insert(name.clone(), pou_src);
+                    match self.project.add_pou(&name, kind) {
+                        Ok(_) => {
+                            if let Some(pou_src) = self.project.pous.get(&name).cloned() {
+                                self.saved_pous.insert(name.clone(), pou_src);
+                            }
+                            self.clear_editor_selections();
+                            crate::editor_symbols::clear_all_symbol_buffers();
+                            self.track_history();
+                            self.active_tab = WorkspaceTab::Pou(name.clone());
+                            if kind == LanguageKind::St {
+                                let initial_src = match self.project.pous.get(&name) {
+                                    Some(PouSource::St(st)) => st.source.clone(),
+                                    _ => format!("PROGRAM {name}\n  \nEND_PROGRAM\n"),
+                                };
+                                self.st_contents.insert(
+                                    name.clone(),
+                                    text_editor::Content::with_text(&initial_src),
+                                );
+                            }
+                            self.new_pou_name.clear();
+                            self.recompile_runtime();
+                            self.modified = self.is_dirty();
+                            self.status_banner = format!("Added POU '{name}' ({kind}).");
                         }
-                        self.clear_editor_selections();
-                        crate::editor_symbols::clear_all_symbol_buffers();
-                        self.track_history();
-                        self.active_tab = WorkspaceTab::Pou(name.clone());
-                        if kind == LanguageKind::St {
-                            self.st_contents.insert(
-                                name.clone(),
-                                text_editor::Content::with_text("PROGRAM main\n  \nEND_PROGRAM\n"),
-                            );
+                        Err(e) => {
+                            self.status_banner = format!("Add POU '{name}' failed: {e}");
                         }
-                        self.new_pou_name.clear();
-                        self.recompile_runtime();
-                        self.modified = self.is_dirty();
                     }
                 }
                 Task::none()
@@ -1204,7 +1240,7 @@ impl FerriteStudioApp {
                         return ControlFlow::Break(Task::none());
                     }
                     match self.project.rename_pou(&orig, trimmed) {
-                        Ok(()) => {
+                        Ok(_) => {
                             if self.active_tab == WorkspaceTab::Pou(orig.clone()) {
                                 self.active_tab = WorkspaceTab::Pou(trimmed.to_string());
                             }

@@ -93,7 +93,7 @@ pub fn info_tip<'a, Message: 'a>(tip: &'a str) -> iced::Element<'a, Message> {
         text(icon_info())
             .size(10)
             .shaping(iced::widget::text::Shaping::Advanced)
-            .color(crate::theme::StudioTheme::TEXT_SECONDARY),
+            .style(crate::theme::StudioTheme::text_secondary_style),
     )
     .width(Length::Fixed(16.0))
     .height(Length::Fixed(16.0))
@@ -114,17 +114,7 @@ pub fn info_tip<'a, Message: 'a>(tip: &'a str) -> iced::Element<'a, Message> {
     let bubble = container(text(tip).size(11))
         .padding([6, 9])
         .max_width(420.0)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(crate::theme::StudioTheme::bg_elevated(
-                theme,
-            ))),
-            border: Border {
-                color: crate::theme::StudioTheme::border_card(theme),
-                width: 1.0,
-                radius: iced::border::Radius::from(8.0),
-            },
-            ..Default::default()
-        });
+        .style(crate::theme::StudioTheme::tooltip_style);
 
     iced::widget::tooltip(badge, bubble, iced::widget::tooltip::Position::Bottom)
         .gap(6)

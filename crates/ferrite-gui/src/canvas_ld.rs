@@ -700,6 +700,15 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
             self.initial_zoom
         };
 
+        // Theme-aware neutral wire/border/text colors
+        let wire_idle = if StudioTheme::is_dark(theme) {
+            StudioTheme::BORDER_CARD
+        } else {
+            Color::from_rgba(0.15, 0.20, 0.28, 0.38)
+        };
+        let text_primary_col = StudioTheme::text_primary(theme);
+        let text_muted_col = StudioTheme::text_muted(theme);
+
         // Background grid dots
         let dot_spacing = 20.0 * zoom;
         if dot_spacing >= 8.0 {
@@ -731,7 +740,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
             frame.fill_text(Text {
                 content: "No rungs in program. Click '+ Add Rung' to begin.".to_string(),
                 position: Point::new(80.0, 60.0),
-                color: StudioTheme::TEXT_MUTED,
+                color: text_muted_col,
                 size: 13.0.into(),
                 ..Default::default()
             });
@@ -774,7 +783,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 Point::new(layout.rail_right_x, rail_bottom_y),
             ),
             Stroke::default()
-                .with_color(StudioTheme::BORDER_CARD)
+                .with_color(wire_idle)
                 .with_width(5.0),
         );
 
@@ -806,7 +815,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 color: if is_rung_selected {
                     StudioTheme::ACCENT_CYAN
                 } else {
-                    StudioTheme::TEXT_MUTED
+                    text_muted_col
                 },
                 size: 11.0.into(),
                 ..Default::default()
@@ -829,7 +838,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 frame.fill_text(Text {
                     content: format!("// {}", rung.comment),
                     position: Point::new(header_x + name_width, rung_header_y),
-                    color: StudioTheme::TEXT_MUTED,
+                    color: text_muted_col,
                     size: 10.5.into(),
                     ..Default::default()
                 });
@@ -839,7 +848,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
             let wire_color = if rung_layout.power_flowing {
                 StudioTheme::ACCENT_EMERALD
             } else {
-                StudioTheme::BORDER_CARD
+                wire_idle
             };
             let wire_stroke = Stroke::default().with_color(wire_color).with_width(2.5);
 
@@ -904,6 +913,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                     rung_layout.wire_y,
                     true,
                     2.5,
+                    wire_idle,
                     &rung_layout.elements,
                     &rung_layout.branches,
                 );
@@ -918,7 +928,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                         let inter_wire_color = if e1.energized {
                             StudioTheme::ACCENT_EMERALD
                         } else {
-                            StudioTheme::BORDER_CARD
+                            wire_idle
                         };
                         draw_horizontal_wire_outside_elements(
                             &mut frame,
@@ -939,12 +949,12 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 let split_color = if branch.power_in {
                     StudioTheme::ACCENT_EMERALD
                 } else {
-                    StudioTheme::BORDER_CARD
+                    wire_idle
                 };
                 let merge_color = if branch.energized {
                     StudioTheme::ACCENT_EMERALD
                 } else {
-                    StudioTheme::BORDER_CARD
+                    wire_idle
                 };
 
                 if let Some(&lowest_y) = branch.paths_y.last() {
@@ -973,6 +983,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                             py,
                             branch.power_in,
                             2.0,
+                            wire_idle,
                             &rung_layout.elements,
                             &rung_layout.branches,
                         );
@@ -992,7 +1003,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 } else if elem.energized {
                     StudioTheme::ACCENT_EMERALD
                 } else {
-                    StudioTheme::BORDER_CARD
+                    wire_idle
                 };
 
                 // Opaque base background so background cables/grid never bleed through
@@ -1046,7 +1057,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                                     color: if elem.energized {
                                         StudioTheme::ACCENT_EMERALD
                                     } else {
-                                        StudioTheme::TEXT_MUTED
+                                        text_muted_col
                                     },
                                     size: 12.0.into(),
                                     font: iced::Font::MONOSPACE,
@@ -1066,7 +1077,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                                 frame.fill_text(Text {
                                     content: left_str,
                                     position: Point::new(elem.bounds.x + 8.0, elem.bounds.y + 20.0),
-                                    color: StudioTheme::TEXT_PRIMARY,
+                                    color: text_primary_col,
                                     size: 9.5.into(),
                                     font: iced::Font::MONOSPACE,
                                     ..Default::default()
@@ -1078,7 +1089,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                                     color: if elem.energized {
                                         StudioTheme::ACCENT_EMERALD
                                     } else {
-                                        StudioTheme::TEXT_MUTED
+                                        text_muted_col
                                     },
                                     size: 9.5.into(),
                                     font: iced::Font::MONOSPACE,
@@ -1117,7 +1128,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                                 frame.fill_text(Text {
                                     content: in_expr,
                                     position: Point::new(elem.bounds.x + 8.0, elem.bounds.y + 20.0),
-                                    color: StudioTheme::TEXT_PRIMARY,
+                                    color: text_primary_col,
                                     size: 9.5.into(),
                                     font: iced::Font::MONOSPACE,
                                     ..Default::default()
@@ -1129,7 +1140,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                                     color: if elem.energized {
                                         StudioTheme::ACCENT_EMERALD
                                     } else {
-                                        StudioTheme::TEXT_PRIMARY
+                                        text_primary_col
                                     },
                                     size: 9.5.into(),
                                     font: iced::Font::MONOSPACE,
@@ -1196,7 +1207,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 let vbus_color = if any_coil_energized {
                     StudioTheme::ACCENT_EMERALD
                 } else {
-                    StudioTheme::BORDER_CARD
+                    wire_idle
                 };
                 frame.stroke(
                     &Path::line(
@@ -1218,7 +1229,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 } else if coil_placed.energized {
                     StudioTheme::ACCENT_EMERALD
                 } else {
-                    StudioTheme::BORDER_CARD
+                    wire_idle
                 };
                 let bg_color = if coil_placed.energized {
                     Color::from_rgba(0.063, 0.725, 0.506, 0.15)
@@ -1231,7 +1242,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                 let feeder_color = if coil_placed.energized {
                     StudioTheme::ACCENT_EMERALD
                 } else {
-                    StudioTheme::BORDER_CARD
+                    wire_idle
                 };
                 frame.stroke(
                     &Path::line(
@@ -1248,7 +1259,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                         Point::new(layout.rail_right_x, coil_wire_y),
                     ),
                     Stroke::default()
-                        .with_color(StudioTheme::BORDER_CARD)
+                        .with_color(wire_idle)
                         .with_width(2.0),
                 );
 
@@ -1306,7 +1317,7 @@ impl<'a> canvas::Program<Message> for LdCanvasProgram<'a> {
                         color: if coil_placed.energized {
                             StudioTheme::ACCENT_EMERALD
                         } else {
-                            StudioTheme::TEXT_MUTED
+                            text_muted_col
                         },
                         size: 12.0.into(),
                         font: iced::Font::MONOSPACE,
@@ -1849,6 +1860,7 @@ fn draw_segmented_horizontal_wire(
     y: f32,
     initial_energized: bool,
     width: f32,
+    wire_idle: Color,
     elements: &[LdPlacedElement],
     branches: &[LdPlacedBranch],
 ) {
@@ -1875,7 +1887,7 @@ fn draw_segmented_horizontal_wire(
         let color = if seg_energized {
             StudioTheme::ACCENT_EMERALD
         } else {
-            StudioTheme::BORDER_CARD
+            wire_idle
         };
         frame.stroke(
             &Path::line(Point::new(seg_x1, y), Point::new(seg_x2, y)),

@@ -13,11 +13,13 @@ pub fn render_alarms_panel<'a>(
     lang: UiLanguage,
 ) -> Element<'a, Message> {
     let Some(runtime) = runtime_opt else {
-        return container(text(crate::tr!("alarms.inactive", lang)).color(StudioTheme::TEXT_MUTED))
-            .padding(24)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into();
+        return container(
+            text(crate::tr!("alarms.inactive", lang)).style(StudioTheme::text_muted_style),
+        )
+        .padding(24)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into();
     };
 
     let active_count = runtime
@@ -66,7 +68,7 @@ pub fn render_alarms_panel<'a>(
             count = active_count
         ))
         .size(12)
-        .color(StudioTheme::TEXT_SECONDARY),
+        .style(StudioTheme::text_secondary_style),
         iced::widget::Space::with_width(Length::Fill),
         button(text(crate::tr!("alarms.ack_all", lang)).size(12))
             .on_press(Message::AcknowledgeAllAlarms)
@@ -81,27 +83,27 @@ pub fn render_alarms_panel<'a>(
         row![
             text(crate::tr!("alarms.col.severity", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(1)),
             text(crate::tr!("alarms.col.id", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(2)),
             text(crate::tr!("alarms.col.tag", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(2)),
             text(crate::tr!("alarms.col.state", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(1)),
             text(crate::tr!("alarms.col.message", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(4)),
             text(crate::tr!("alarms.col.action", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::Shrink),
         ]
         .spacing(12)
@@ -128,10 +130,13 @@ pub fn render_alarms_panel<'a>(
             button(text("ACK").size(10))
                 .on_press(Message::AcknowledgeAlarm(alarm.definition.id.clone()))
                 .style(StudioTheme::secondary_button)
-                .padding([8, 16])
+                .padding([3, 10])
                 .into()
         } else {
-            text("-").size(12).color(StudioTheme::TEXT_MUTED).into()
+            text("-")
+                .size(12)
+                .style(StudioTheme::text_muted_style)
+                .into()
         };
 
         let item_row = row![
@@ -161,7 +166,7 @@ pub fn render_alarms_panel<'a>(
     if !found_active {
         active_list = active_list.push(
             text(crate::tr!("alarms.no_active", lang))
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .size(12),
         );
     }
@@ -169,36 +174,38 @@ pub fn render_alarms_panel<'a>(
     let active_card = container(
         column![
             text(crate::tr!("alarms.active_title", lang)).size(13),
-            scrollable(active_list).height(160),
+            scrollable(active_list).height(Length::Fill),
         ]
-        .spacing(10),
+        .spacing(8)
+        .height(Length::Fill),
     )
-    .padding(14)
+    .padding(12)
     .style(StudioTheme::card_style)
-    .width(Length::FillPortion(1));
+    .width(Length::FillPortion(1))
+    .height(Length::Fill);
 
     // Right card: Sequence of Events (SOE) Journal
     let mut journal_list = column![
         row![
             text(crate::tr!("alarms.col.time", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(2)),
             text(crate::tr!("alarms.col.severity", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(1)),
             text(crate::tr!("alarms.col.id", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(2)),
             text(crate::tr!("alarms.col.state", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(2)),
             text(crate::tr!("alarms.col.event", lang))
                 .size(11)
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .width(Length::FillPortion(4)),
         ]
         .spacing(12)
@@ -208,7 +215,7 @@ pub fn render_alarms_panel<'a>(
     if runtime.alarm_journal.is_empty() {
         journal_list = journal_list.push(
             text(crate::tr!("alarms.journal_empty", lang))
-                .color(StudioTheme::TEXT_MUTED)
+                .style(StudioTheme::text_muted_style)
                 .size(12),
         );
     } else {
@@ -219,6 +226,7 @@ pub fn render_alarms_panel<'a>(
                 AlarmSeverity::Minor => ("MIN", iced::Color::from_rgb(0.9, 0.8, 0.2)),
                 AlarmSeverity::Warning => ("WARN", StudioTheme::ACCENT_CYAN),
             };
+            let (state_label, state_color) = alarm_state_display(record.state);
 
             let row_item = row![
                 text(format!("T+{}ms", record.timestamp_ms))
@@ -231,8 +239,9 @@ pub fn render_alarms_panel<'a>(
                 text(record.alarm_id.clone())
                     .size(11)
                     .width(Length::FillPortion(2)),
-                text(format!("{:?}", record.state))
-                    .size(11)
+                text(state_label)
+                    .size(10.5)
+                    .color(state_color)
                     .width(Length::FillPortion(2)),
                 text(record.message.clone())
                     .size(11)
@@ -249,20 +258,33 @@ pub fn render_alarms_panel<'a>(
     let journal_card = container(
         column![
             text(crate::tr!("alarms.journal_title", lang)).size(13),
-            scrollable(journal_list).height(160),
+            scrollable(journal_list).height(Length::Fill),
         ]
-        .spacing(10),
+        .spacing(8)
+        .height(Length::Fill),
     )
-    .padding(14)
+    .padding(12)
     .style(StudioTheme::card_style)
-    .width(Length::FillPortion(1));
+    .width(Length::FillPortion(1))
+    .height(Length::Fill);
 
     column![
         toolbar,
         row![active_card, journal_card]
-            .spacing(16)
-            .width(Length::Fill),
+            .spacing(12)
+            .width(Length::Fill)
+            .height(Length::Fill),
     ]
-    .spacing(12)
+    .spacing(10)
+    .height(Length::Fill)
     .into()
+}
+
+pub fn alarm_state_display(state: AlarmState) -> (&'static str, iced::Color) {
+    match state {
+        AlarmState::ActiveUnacknowledged => ("ACTIVE (UNACK)", StudioTheme::ACCENT_ROSE),
+        AlarmState::ActiveAcknowledged => ("ACTIVE (ACK)", StudioTheme::ACCENT_AMBER),
+        AlarmState::ClearedUnacknowledged => ("CLEARED (UNACK)", StudioTheme::ACCENT_CYAN),
+        AlarmState::Normal => ("NORMAL", StudioTheme::ACCENT_EMERALD),
+    }
 }

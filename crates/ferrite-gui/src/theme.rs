@@ -127,6 +127,31 @@ impl StudioTheme {
         }
     }
 
+    // Theme-aware Text Styles
+    pub fn text_primary_style(theme: &Theme) -> iced::widget::text::Style {
+        iced::widget::text::Style {
+            color: Some(Self::text_primary(theme)),
+        }
+    }
+
+    pub fn text_secondary_style(theme: &Theme) -> iced::widget::text::Style {
+        iced::widget::text::Style {
+            color: Some(Self::text_secondary(theme)),
+        }
+    }
+
+    pub fn text_muted_style(theme: &Theme) -> iced::widget::text::Style {
+        iced::widget::text::Style {
+            color: Some(Self::text_muted(theme)),
+        }
+    }
+
+    pub fn divider_text_style(theme: &Theme) -> iced::widget::text::Style {
+        iced::widget::text::Style {
+            color: Some(Self::border_card(theme)),
+        }
+    }
+
     // Container Styles
     pub fn header_container_style(theme: &Theme) -> container::Style {
         container::Style {
@@ -200,11 +225,54 @@ impl StudioTheme {
         }
     }
 
-    pub fn gutter_style(_theme: &Theme) -> container::Style {
+    pub fn subtle_pill_style(theme: &Theme) -> container::Style {
+        let bg = if Self::is_dark(theme) {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.06)
+        } else {
+            Color::from_rgba(0.0, 0.0, 0.0, 0.06)
+        };
         container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.04, 0.05, 0.08, 0.70))),
+            background: Some(Background::Color(bg)),
             border: Border {
-                color: Color::from_rgba(1.0, 1.0, 1.0, 0.06),
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: Radius::from(9999.0),
+            },
+            ..Default::default()
+        }
+    }
+
+    pub fn tooltip_style(theme: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(Self::bg_elevated(theme))),
+            border: Border {
+                color: Self::border_card(theme),
+                width: 1.0,
+                radius: Radius::from(6.0),
+            },
+            shadow: iced::Shadow {
+                color: if Self::is_dark(theme) {
+                    Color::from_rgba(0.0, 0.0, 0.0, 0.45)
+                } else {
+                    Color::from_rgba(0.0, 0.0, 0.0, 0.16)
+                },
+                offset: iced::Vector::new(0.0, 3.0),
+                blur_radius: 10.0,
+            },
+            ..Default::default()
+        }
+    }
+
+    pub fn gutter_style(theme: &Theme) -> container::Style {
+        let bg = if Self::is_dark(theme) {
+            Color::from_rgba(0.04, 0.05, 0.08, 0.70)
+        } else {
+            Color::from_rgb(0.925, 0.937, 0.953)
+        };
+        container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: Self::border_hairline(theme),
                 width: 1.0,
                 radius: Radius::default(),
             },
@@ -220,9 +288,14 @@ impl StudioTheme {
             button::Status::Disabled => Color::from_rgba(0.388, 0.400, 0.945, 0.3),
             button::Status::Active => Self::ACCENT_INDIGO,
         };
+        let text_color = if matches!(status, button::Status::Disabled) {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.55)
+        } else {
+            Color::WHITE
+        };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: Color::WHITE,
+            text_color,
             border: Border {
                 radius: Radius::from(6.0),
                 ..Default::default()
@@ -257,9 +330,17 @@ impl StudioTheme {
                 }
             }
         };
+        let text_color = if matches!(status, button::Status::Disabled) {
+            Color {
+                a: 0.45,
+                ..Self::text_muted(theme)
+            }
+        } else {
+            Self::text_primary(theme)
+        };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: Self::text_primary(theme),
+            text_color,
             border: Border {
                 color: Self::border_card(theme),
                 width: 1.0,
@@ -288,9 +369,17 @@ impl StudioTheme {
             }
             _ => Color::TRANSPARENT,
         };
+        let text_color = if matches!(status, button::Status::Disabled) {
+            Color {
+                a: 0.35,
+                ..Self::text_muted(theme)
+            }
+        } else {
+            Self::text_secondary(theme)
+        };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: Self::text_secondary(theme),
+            text_color,
             border: Border {
                 radius: Radius::from(6.0),
                 ..Default::default()
@@ -306,9 +395,14 @@ impl StudioTheme {
             button::Status::Disabled => Color::from_rgba(0.957, 0.247, 0.369, 0.3),
             button::Status::Active => Self::ACCENT_ROSE,
         };
+        let text_color = if matches!(status, button::Status::Disabled) {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.55)
+        } else {
+            Color::WHITE
+        };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: Color::WHITE,
+            text_color,
             border: Border {
                 radius: Radius::from(6.0),
                 ..Default::default()
@@ -324,9 +418,14 @@ impl StudioTheme {
             button::Status::Disabled => Color::from_rgba(0.063, 0.725, 0.506, 0.3),
             button::Status::Active => Self::ACCENT_EMERALD,
         };
+        let text_color = if matches!(status, button::Status::Disabled) {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.55)
+        } else {
+            Color::WHITE
+        };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: Color::WHITE,
+            text_color,
             border: Border {
                 radius: Radius::from(6.0),
                 ..Default::default()

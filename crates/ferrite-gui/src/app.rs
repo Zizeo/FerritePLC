@@ -179,6 +179,7 @@ pub enum Message {
     CopySelection,
     PasteClipboard,
     ClipboardPasted(Option<String>),
+    EscapePressed,
 
     // Help & Manual
     OpenHelpWindow,
@@ -267,6 +268,7 @@ pub enum Message {
     TrendTogglePause,
     TrendClear,
     TrendToggleChannel(String),
+    TrendSetWindow(f64),
 
     // In-scan Synchronous Trace
     TraceTagsInputChanged(String),
@@ -526,6 +528,7 @@ pub struct FerriteStudioApp {
     pub(crate) st_coalesced_pou: Option<String>,
     pub modbus_server: Option<ModbusTcpServer>,
     pub modbus_port: u16,
+    pub modbus_port_input: String,
     pub modbus_shared_pi: Arc<RwLock<ProcessImage>>,
     pub modbus_last_synced_pi: ProcessImage,
     pub modbus_last_test_result: Option<String>,
@@ -605,6 +608,9 @@ pub fn handle_keyboard_shortcut(
             }
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Delete) => {
                 Some(Message::DeletePressed)
+            }
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => {
+                Some(Message::EscapePressed)
             }
             _ => None,
         }
@@ -779,6 +785,7 @@ impl FerriteStudioApp {
             st_coalesced_pou: None,
             modbus_server: None,
             modbus_port: 5020,
+            modbus_port_input: "5020".to_string(),
             modbus_shared_pi,
             modbus_last_synced_pi,
             modbus_last_test_result: None,
@@ -876,7 +883,11 @@ impl FerriteStudioApp {
                 mode_str
             );
         }
-        format!("FerritePLC Studio — {}", self.project.manifest.name)
+        if self.modified {
+            format!("FerritePLC Studio — {} *", self.project.manifest.name)
+        } else {
+            format!("FerritePLC Studio — {}", self.project.manifest.name)
+        }
     }
 
     pub fn theme(&self, _window_id: iced::window::Id) -> Theme {
@@ -1352,5 +1363,110 @@ mod fbd_editing_tests {
         assert!(pos[0] >= 700 && pos[0] <= 1000);
         assert!(pos[1] >= 500 && pos[1] <= 700);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod gui_polish_tests {
+    use super::*;
+    use crate::theme::StudioTheme;
+
+    #[test]
+    fn test_theme_light_mode_styles_and_disabled_buttons() {
+        let light_gutter = StudioTheme::gutter_style(&Theme::Light);
+        let dark_gutter = StudioTheme::gutter_style(&Theme::Dark);
+        assert_ne!(light_gutter.background, dark_gutter.background);
+
+        let light_pill = StudioTheme::subtle_pill_style(&Theme::Light);
+        let dark_pill = StudioTheme::subtle_pill_style(&Theme::Dark);
+        assert_ne!(light_pill.background, dark_pill.background);
+
+        let active_ghost = StudioTheme::ghost_button(&Theme::Dark, iced::widget::button::Status::Active);
+        let disabled_ghost = StudioTheme::ghost_button(&Theme::Dark, iced::widget::button::Status::Disabled);
+        assert!(disabled_ghost.text_color.a < active_ghost.text_color.a);
+    }
+
+    #[test]
+    fn test_escape_closes_overlays_and_delete_is_guarded() {
+        let mut app = FerriteStudioApp::new_test_app();
+        let esc = handle_keyboard_shortcut(
+            &iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            iced::keyboard::Modifiers::empty(),
+        );
+        assert!(matches!(esc, Some(Message::EscapePressed)));
+
+        // Escape dismisses open menu first
+        app.active_menu = Some(ActiveMenu::File);
+        app.active_submenu = Some(ActiveSubmenu::Language);
+        let _ = app.update(Message::EscapePressed);
+        assert!(app.active_menu.is_none());
+        assert!(app.active_submenu.is_none());
+
+        // Escape dismisses close confirmation modal
+        app.show_close_confirm_modal = true;
+        let _ = app.update(Message::EscapePressed);
+        assert!(!app.show_close_confirm_modal);
+
+        // Escape cancels POU rename
+        app.renaming_pou = Some(("main_safety".to_string(), "renamed".to_string()));
+        let _ = app.update(Message::EscapePressed);
+        assert!(app.renaming_pou.is_none());
+
+        // DeletePressed is ignored while confirm_clear_modal is open
+        let initial_pous = app.project.pous.len();
+        app.confirm_clear_modal = Some("main_safety".to_string());
+        app.fbd_selected_block = Some("B1".to_string());
+        let _ = app.update(Message::DeletePressed);
+        assert_eq!(app.project.pous.len(), initial_pous);
+        assert!(app.confirm_clear_modal.is_some());
+    }
+
+    #[test]
+    fn test_dirty_title_add_pou_feedback_and_st_source_sync() {
+        let mut app = FerriteStudioApp::new_test_app();
+        let main_id = iced::window::Id::unique();
+        app.main_window_id = Some(main_id);
+
+        assert!(!app.title(main_id).ends_with(" *"));
+        app.modified = true;
+        assert!(app.title(main_id).ends_with(" *"));
+
+        // Invalid POU name surfaces an error in status_banner
+        app.new_pou_name = "../bad_name".to_string();
+        app.new_pou_lang = LanguageKind::St;
+        let _ = app.update(Message::AddPouClicked);
+        assert!(app.status_banner.contains("failed"));
+
+        // Valid ST POU syncs st_contents with the actual scaffolded ST source
+        app.new_pou_name = "polish_st_pou".to_string();
+        app.new_pou_lang = LanguageKind::St;
+        let _ = app.update(Message::AddPouClicked);
+        let project_src = match app.project.pous.get("polish_st_pou") {
+            Some(PouSource::St(st)) => st.source.clone(),
+            _ => String::new(),
+        };
+        let editor_src = app
+            .st_contents
+            .get("polish_st_pou")
+            .map(|c| c.text())
+            .unwrap_or_default();
+        assert!(!project_src.is_empty());
+        assert_eq!(editor_src, project_src);
+        assert!(app.status_banner.contains("polish_st_pou"));
+    }
+
+    #[test]
+    fn test_modbus_port_input_and_trend_window() {
+        let mut app = FerriteStudioApp::new_test_app();
+        assert_eq!(app.modbus_port_input, "5020");
+        let _ = app.update(Message::ModbusPortChanged(String::new()));
+        assert_eq!(app.modbus_port_input, "");
+        assert_eq!(app.modbus_port, 5020);
+        let _ = app.update(Message::ModbusPortChanged("502".to_string()));
+        assert_eq!(app.modbus_port_input, "502");
+        assert_eq!(app.modbus_port, 502);
+
+        let _ = app.update(Message::TrendSetWindow(10.0));
+        assert!((app.trend_plotter.time_window_s - 10.0).abs() < f64::EPSILON);
     }
 }

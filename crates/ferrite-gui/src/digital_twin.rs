@@ -258,7 +258,7 @@ impl<'a> canvas::Program<Message> for TwinCanvasProgram<'a> {
                             local_tl,
                             Size::new(sw, sh),
                             Stroke::default()
-                                .with_color(StudioTheme::TEXT_PRIMARY)
+                                .with_color(StudioTheme::text_primary(theme))
                                 .with_width(1.5),
                         );
                     }
@@ -357,14 +357,14 @@ impl<'a> canvas::Program<Message> for TwinCanvasProgram<'a> {
                         frame.stroke(
                             &bowtie,
                             Stroke::default()
-                                .with_color(StudioTheme::TEXT_PRIMARY)
+                                .with_color(StudioTheme::text_primary(theme))
                                 .with_width(1.5),
                         );
                         // Stem & actuator cap
                         frame.stroke(
                             &Path::line(Point::ORIGIN, Point::new(0.0, -sh * 0.5)),
                             Stroke::default()
-                                .with_color(StudioTheme::TEXT_PRIMARY)
+                                .with_color(StudioTheme::text_primary(theme))
                                 .with_width(2.0),
                         );
                         frame.fill(&Path::circle(Point::new(0.0, -sh * 0.5), 5.0), elem_color);
@@ -1171,7 +1171,7 @@ fn render_element_inspector<'a>(
     let mut transform_col = column![
         text(lang.tr("Transform & Geometry", "Transformation & Géométrie"))
             .size(12)
-            .color(StudioTheme::TEXT_PRIMARY),
+            .style(StudioTheme::text_primary_style),
         label_input,
         pos_row,
         size_row,
@@ -1240,7 +1240,7 @@ fn render_element_inspector<'a>(
     let mut binding_col = column![
         text(lang.tr("PLC Variable Link", "Liaison Variable API"))
             .size(12)
-            .color(StudioTheme::TEXT_PRIMARY),
+            .style(StudioTheme::text_primary_style),
         bind_toggle_btn,
     ]
     .spacing(6);
@@ -1500,11 +1500,27 @@ fn render_element_inspector<'a>(
     ];
     let mut swatch_row = row![].spacing(4);
     for (name, [pr, pg, pb]) in presets {
+        let chip_color = Color::from_rgb8(pr, pg, pb);
+        let swatch_dot = container(Space::with_width(Length::Fixed(10.0)))
+            .height(Length::Fixed(10.0))
+            .style(move |theme: &Theme| container::Style {
+                background: Some(Background::Color(chip_color)),
+                border: Border {
+                    color: StudioTheme::border_card(theme),
+                    width: 0.75,
+                    radius: iced::border::Radius::from(2.0),
+                },
+                ..Default::default()
+            });
         swatch_row = swatch_row.push(
-            button(text(name).size(10))
-                .on_press(Message::TwinSetColorRgb(pr, pg, pb))
-                .style(StudioTheme::ghost_button)
-                .padding([2, 6]),
+            button(
+                row![swatch_dot, text(name).size(9.5)]
+                    .spacing(3)
+                    .align_y(Alignment::Center),
+            )
+            .on_press(Message::TwinSetColorRgb(pr, pg, pb))
+            .style(StudioTheme::ghost_button)
+            .padding([2, 5]),
         );
     }
 
@@ -1514,7 +1530,7 @@ fn render_element_inspector<'a>(
             "Sélecteur de Couleur (OFF / ON / Base)"
         ))
         .size(12)
-        .color(StudioTheme::TEXT_PRIMARY),
+        .style(StudioTheme::text_primary_style),
         target_tabs,
         sv_canvas,
         hue_canvas,

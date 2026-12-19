@@ -1329,6 +1329,7 @@ impl FerriteStudioApp {
             Message::RemoveGlobalTag(idx) => {
                 if idx < self.project.global_tags.tags.len() {
                     self.project.global_tags.tags.remove(idx);
+                    crate::editor_symbols::clear_all_symbol_buffers();
                     self.track_history();
                     self.recompile_runtime();
                     self.modified = self.is_dirty();
@@ -1407,6 +1408,7 @@ impl FerriteStudioApp {
             Message::RemoveFbInstance(idx) => {
                 if idx < self.project.fb_instances.instances.len() {
                     self.project.fb_instances.instances.remove(idx);
+                    crate::editor_symbols::clear_all_symbol_buffers();
                     self.track_history();
                     self.recompile_runtime();
                     self.modified = self.is_dirty();

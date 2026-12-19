@@ -2372,7 +2372,7 @@ pub fn render_fbd_editor<'a>(
             text(&program.name)
                 .size(15)
                 .font(iced::Font::MONOSPACE)
-                .color(StudioTheme::TEXT_PRIMARY),
+                .style(StudioTheme::text_primary_style),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
