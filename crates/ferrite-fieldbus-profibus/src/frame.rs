@@ -19,12 +19,15 @@ pub const ED: u8 = 0x16;
 pub const ADDR_EXT_FLAG: u8 = 0x80;
 
 /// Standard PROFIBUS DP Service Access Points (SAPs).
+pub const SAP_GET_CFG: u8 = 59;
 pub const SAP_SLAVE_DIAG: u8 = 60;
 pub const SAP_SET_PRM: u8 = 61;
 pub const SAP_CHK_CFG: u8 = 62;
 pub const SAP_DPV1_MSAC1: u8 = 51;
 
-/// Common FDL Function Code values used by DP-V0/DP-V1 exchanges.
+/// Common FDL Function Code values used by DP-V0/DP-V1 exchanges and discovery.
+pub const FC_REQUEST_FDL_STATUS: u8 = 0x49;
+pub const FC_RESPONSE_FDL_STATUS_OK: u8 = 0x00;
 pub const FC_REQUEST_DATA_EXCHANGE: u8 = 0x6D;
 pub const FC_RESPONSE_DATA_EXCHANGE: u8 = 0x08;
 pub const FC_REQUEST_SRD_HIGH: u8 = 0x6C;

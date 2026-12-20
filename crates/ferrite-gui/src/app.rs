@@ -11,7 +11,10 @@ use ferrite_core::{
     DirectAddress, IecType, LanguageKind, MemoryArea, ProcessImage, StandardFbKind,
 };
 use ferrite_fieldbus_modbus::ModbusTcpServer;
-use ferrite_fieldbus_profibus::{ProfibusBusService, ProfibusIoBridge};
+use ferrite_fieldbus_profibus::{
+    DiscoveryReport, ProfibusBaudRate, ProfibusBusService, ProfibusIoBridge, SerialPortInfo,
+    list_available_ports,
+};
 use ferrite_hal::{GpioHalConfig, HardwareDriver, create_hardware_driver};
 use ferrite_ir::ValidationDiagnostic;
 use ferrite_lang_fbd::FbdBlockKind;
@@ -259,6 +262,12 @@ pub enum Message {
     ProfibusToggleSlaveOnline(u8),
     ProfibusInjectFcsError(u8),
     ProfibusReadDiagnostics(u8),
+    ProfibusRefreshPorts,
+    ProfibusSelectTarget(ProfibusTarget),
+    ProfibusSelectBaud(ProfibusBaudChoice),
+    ProfibusStartScan,
+    ProfibusAutoConnect,
+    ProfibusUiPoll,
 
     // Alarms
     AcknowledgeAlarm(String),
@@ -462,6 +471,51 @@ pub enum Message {
     TwinRuntimeRelease(u64),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ProfibusTarget {
+    #[default]
+    VirtualDemo,
+    SerialPort(String),
+}
+
+impl std::fmt::Display for ProfibusTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::VirtualDemo => write!(f, "Virtual Demo Bus"),
+            Self::SerialPort(name) => write!(f, "{name}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProfibusBaudChoice {
+    #[default]
+    AutoBaud,
+    Fixed(ProfibusBaudRate),
+}
+
+impl ProfibusBaudChoice {
+    pub const ALL: [ProfibusBaudChoice; 8] = [
+        Self::AutoBaud,
+        Self::Fixed(ProfibusBaudRate::B9600),
+        Self::Fixed(ProfibusBaudRate::B19200),
+        Self::Fixed(ProfibusBaudRate::B45450),
+        Self::Fixed(ProfibusBaudRate::B93750),
+        Self::Fixed(ProfibusBaudRate::B187500),
+        Self::Fixed(ProfibusBaudRate::B500000),
+        Self::Fixed(ProfibusBaudRate::B1500000),
+    ];
+}
+
+impl std::fmt::Display for ProfibusBaudChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AutoBaud => write!(f, "Auto-Baud"),
+            Self::Fixed(b) => write!(f, "{}", b.label()),
+        }
+    }
+}
+
 pub(crate) const MAX_HISTORY: usize = 100;
 pub(crate) const HISTORY_COALESCE: Duration = Duration::from_millis(800);
 
@@ -535,6 +589,12 @@ pub struct FerriteStudioApp {
     pub profibus_service: Option<ProfibusBusService>,
     pub profibus_bridge: Option<ProfibusIoBridge>,
     pub profibus_last_log: Option<String>,
+    pub profibus_ports: Vec<SerialPortInfo>,
+    pub profibus_target: ProfibusTarget,
+    pub profibus_baud_choice: ProfibusBaudChoice,
+    pub profibus_scanning: bool,
+    pub profibus_scan_rx: Option<std::sync::mpsc::Receiver<Result<DiscoveryReport, String>>>,
+    pub profibus_discovery_report: Option<DiscoveryReport>,
     pub trend_plotter: TrendPlotter,
     pub bottom_dock_tab: BottomDockTab,
     pub trace_tags_input: String,
@@ -792,6 +852,12 @@ impl FerriteStudioApp {
             profibus_service: None,
             profibus_bridge: None,
             profibus_last_log: None,
+            profibus_ports: list_available_ports(),
+            profibus_target: ProfibusTarget::VirtualDemo,
+            profibus_baud_choice: ProfibusBaudChoice::AutoBaud,
+            profibus_scanning: false,
+            profibus_scan_rx: None,
+            profibus_discovery_report: None,
             trend_plotter: TrendPlotter::default(),
             bottom_dock_tab: BottomDockTab::Diagnostics,
             trace_tags_input: String::new(),
@@ -915,7 +981,12 @@ impl FerriteStudioApp {
         let key_sub = iced::keyboard::on_key_press(|key, modifiers| {
             handle_keyboard_shortcut(&key, modifiers)
         });
-        iced::Subscription::batch([close_sub, tick_sub, key_sub])
+        let pb_sub = if self.profibus_scan_rx.is_some() || self.profibus_service.is_some() {
+            iced::time::every(Duration::from_millis(80)).map(|_| Message::ProfibusUiPoll)
+        } else {
+            iced::Subscription::none()
+        };
+        iced::Subscription::batch([close_sub, tick_sub, key_sub, pb_sub])
     }
 
 

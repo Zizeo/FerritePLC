@@ -3812,4 +3812,63 @@ mod tests {
         let _ = fs::remove_dir_all(&temp_dir);
         Ok(())
     }
+
+    #[test]
+    fn test_studio_app_profibus_auto_discovery_and_connect()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp_dir = env::temp_dir().join(format!(
+            "ferrite_gui_pb_discover_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        if temp_dir.exists() {
+            let _ = fs::remove_dir_all(&temp_dir);
+        }
+        let proj = ferrite_project::Project::scaffold(&temp_dir, "pb_discover_gui_test")?;
+        let mut app = FerriteStudioApp::new(proj);
+
+        let _ = app.update(Message::SelectBottomTab(
+            crate::app::BottomDockTab::Profibus,
+        ));
+        let _ = app.update(Message::ProfibusRefreshPorts);
+        let _ = app.update(Message::ProfibusStartScan);
+        assert!(app.profibus_scanning);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while app.profibus_scanning && std::time::Instant::now() < deadline {
+            let _ = app.update(Message::ProfibusUiPoll);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!app.profibus_scanning, "scan thread should finish cleanly");
+        let report = app
+            .profibus_discovery_report
+            .as_ref()
+            .ok_or("missing discovery report")?;
+        assert_eq!(report.operational_count(), 2);
+
+        let _ = app.update(Message::ProfibusAutoConnect);
+        assert!(app.profibus_service.is_some());
+
+        let connect_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut connected = false;
+        while std::time::Instant::now() < connect_deadline {
+            if let Some(ref b) = app.profibus_bridge
+                && let Some(snap) = b.telemetry_snapshot()
+                && snap.active_slaves == 2
+            {
+                connected = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        assert!(connected, "auto-connected stations should reach DataExchange");
+
+        {
+            let _view = app.view_main();
+        }
+        let _ = app.update(Message::ToggleProfibusMaster);
+        let _ = fs::remove_dir_all(&temp_dir);
+        Ok(())
+    }
 }

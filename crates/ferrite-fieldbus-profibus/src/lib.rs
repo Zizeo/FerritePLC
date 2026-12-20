@@ -3,10 +3,12 @@
 
 pub mod bridge;
 pub mod config;
+pub mod discovery;
 pub mod error;
 pub mod frame;
 pub mod gsd;
 pub mod master;
+pub mod serial;
 
 pub use bridge::{
     ProfibusBusService, ProfibusIoBridge, ProfibusTelemetrySnapshot,
@@ -16,10 +18,16 @@ pub use config::{
     IoSliceMapping, MAX_STATION_ADDRESS, MIN_DP_DIAG_LEN, ProfibusBaudRate, ProfibusMasterConfig,
     ProfibusSlaveConfig, RESERVED_UNADDRESSED_STATION, StationAddress,
 };
+pub use discovery::{
+    ConfigSource, DiscoveredStation, DiscoveryOptions, DiscoveryReport,
+    build_config_from_discovery, discover_demo_bus, discover_on_serial, discover_on_transport,
+    load_gsd_catalog_from_dir,
+};
 pub use error::ProfibusError;
 pub use frame::{
-    ED, FC_REQUEST_DATA_EXCHANGE, FC_RESPONSE_DATA_EXCHANGE, FdlFrame, SAP_CHK_CFG, SAP_DPV1_MSAC1,
-    SAP_SET_PRM, SAP_SLAVE_DIAG, SC, SD1, SD2, SD3, SD4, compute_fcs,
+    ED, FC_REQUEST_DATA_EXCHANGE, FC_REQUEST_FDL_STATUS, FC_RESPONSE_DATA_EXCHANGE,
+    FC_RESPONSE_FDL_STATUS_OK, FdlFrame, SAP_CHK_CFG, SAP_DPV1_MSAC1, SAP_GET_CFG, SAP_SET_PRM,
+    SAP_SLAVE_DIAG, SC, SD1, SD2, SD3, SD4, compute_fcs,
 };
 pub use gsd::{DEFAULT_FERRITE_RIO_GSD, GsdDevice, GsdModule, decode_dp_config_bytes, parse_gsd};
 pub use master::{
@@ -27,6 +35,7 @@ pub use master::{
     ProfibusDpMaster, ProfibusTransport, SimulatedDpSlave, SimulatedProfibusBus, SlaveRuntimeStatus,
     SlaveState,
 };
+pub use serial::{SerialPortInfo, SerialProfibusTransport, list_available_ports, t_syn_duration};
 
 #[cfg(test)]
 mod tests {
@@ -528,6 +537,250 @@ mod tests {
         assert!(matches!(diag, AcyclicResponse::Diagnostics(d) if d.ident_number == 0x4650));
 
         drop(service);
+        Ok(())
+    }
+
+    #[test]
+    fn test_serial_transport_fdl_frame_framing() -> Result<(), ProfibusError> {
+        use std::io::{self, Read, Write};
+
+        struct MockSerial {
+            written: Vec<u8>,
+            response: Vec<u8>,
+            cursor: usize,
+            timeout: bool,
+        }
+
+        impl Read for MockSerial {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.timeout {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "timeout"));
+                }
+                if self.cursor >= self.response.len() {
+                    return Ok(0);
+                }
+                let n = buf.len().min(self.response.len() - self.cursor);
+                buf[..n].copy_from_slice(&self.response[self.cursor..self.cursor + n]);
+                self.cursor += n;
+                Ok(n)
+            }
+        }
+
+        impl Write for MockSerial {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.written.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let probe = FdlFrame::FixedNoData {
+            da: 5,
+            sa: 1,
+            fc: FC_REQUEST_FDL_STATUS,
+        }
+        .encode()?;
+
+        // SC response
+        let mut t = SerialProfibusTransport::from_stream(
+            MockSerial {
+                written: Vec::new(),
+                response: vec![SC],
+                cursor: 0,
+                timeout: false,
+            },
+            ProfibusBaudRate::B19200,
+        );
+        assert_eq!(t.exchange_frame(&probe)?, vec![SC]);
+
+        // SD1 response
+        let sd1_resp = FdlFrame::FixedNoData {
+            da: 1,
+            sa: 5,
+            fc: FC_RESPONSE_FDL_STATUS_OK,
+        }
+        .encode()?;
+        let mut t = SerialProfibusTransport::from_stream(
+            MockSerial {
+                written: Vec::new(),
+                response: sd1_resp.clone(),
+                cursor: 0,
+                timeout: false,
+            },
+            ProfibusBaudRate::B19200,
+        );
+        assert_eq!(t.exchange_frame(&probe)?, sd1_resp);
+
+        // SD2 response
+        let sd2_resp = FdlFrame::Variable {
+            da: 1,
+            sa: 5,
+            fc: 0x08,
+            dsap: Some(SAP_GET_CFG),
+            ssap: Some(SAP_GET_CFG),
+            du: vec![0x31],
+        }
+        .encode()?;
+        let mut t = SerialProfibusTransport::from_stream(
+            MockSerial {
+                written: Vec::new(),
+                response: sd2_resp.clone(),
+                cursor: 0,
+                timeout: false,
+            },
+            ProfibusBaudRate::B19200,
+        );
+        assert_eq!(t.exchange_frame(&probe)?, sd2_resp);
+
+        // Bad delimiter
+        let mut t = SerialProfibusTransport::from_stream(
+            MockSerial {
+                written: Vec::new(),
+                response: vec![0xAA],
+                cursor: 0,
+                timeout: false,
+            },
+            ProfibusBaudRate::B19200,
+        );
+        assert!(matches!(
+            t.exchange_frame(&probe),
+            Err(ProfibusError::InvalidDelimiter(0xAA))
+        ));
+
+        // Timeout maps to SlaveOffline(5)
+        let mut t = SerialProfibusTransport::from_stream(
+            MockSerial {
+                written: Vec::new(),
+                response: Vec::new(),
+                cursor: 0,
+                timeout: true,
+            },
+            ProfibusBaudRate::B19200,
+        );
+        assert!(matches!(
+            t.exchange_frame(&probe),
+            Err(ProfibusError::SlaveOffline(5))
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_auto_discovery_live_list_get_cfg_and_station_126() -> Result<(), ProfibusError> {
+        let gsd = parse_gsd(DEFAULT_FERRITE_RIO_GSD)?;
+        let mut bus = SimulatedProfibusBus::new();
+
+        // Station 3: known GSD (0x4650), 2B IN / 2B OUT (0x31)
+        let s3_cfg = ProfibusSlaveConfig {
+            name: "Known_3".to_string(),
+            station_address: 3,
+            ident_number: 0x4650,
+            gsd_path: None,
+            modules: vec!["2B IN / 2B OUT".to_string()],
+            io_mapping: IoSliceMapping {
+                input_offset: 0,
+                input_len: 2,
+                output_offset: 0,
+                output_len: 2,
+            },
+            watchdog_ms: 500,
+            diag_max_len: 32,
+            user_prm_data: Vec::new(),
+            dpv1_enabled: true,
+            fail_safe_clear_inputs: true,
+        };
+        let mut sim3 = SimulatedDpSlave::from_config(&s3_cfg, vec![0x31]);
+        sim3.input_data = vec![0x11, 0x22];
+        bus.insert_slave(sim3);
+
+        // Station 7: unknown Ident_Number (0x7777), 4B IN (0x13) synthesized from Get_Cfg
+        let s7_cfg = ProfibusSlaveConfig {
+            name: "Unknown_7".to_string(),
+            station_address: 7,
+            ident_number: 0x7777,
+            gsd_path: None,
+            modules: vec!["4B IN".to_string()],
+            io_mapping: IoSliceMapping {
+                input_offset: 2,
+                input_len: 4,
+                output_offset: 2,
+                output_len: 0,
+            },
+            watchdog_ms: 500,
+            diag_max_len: 32,
+            user_prm_data: Vec::new(),
+            dpv1_enabled: false,
+            fail_safe_clear_inputs: true,
+        };
+        let mut sim7 = SimulatedDpSlave::from_config(&s7_cfg, vec![0x13]);
+        sim7.input_data = vec![0xAA, 0xBB, 0xCC, 0xDD];
+        bus.insert_slave(sim7);
+
+        // Station 126: unaddressed commissioning device (must be flagged and skipped)
+        let mut sim126 = SimulatedDpSlave::from_config(
+            &ProfibusSlaveConfig {
+                station_address: 126,
+                name: "New_126".to_string(),
+                ..s3_cfg
+            },
+            vec![0x31],
+        );
+        sim126.online = true;
+        bus.insert_slave(sim126);
+
+        let opts = DiscoveryOptions::default();
+        let catalog = vec![gsd];
+        let report = discover_on_transport(
+            &mut bus,
+            "Mock Bus",
+            ProfibusBaudRate::B19200,
+            &opts,
+            &catalog,
+        );
+        assert_eq!(report.stations.len(), 3);
+        assert_eq!(report.operational_count(), 2);
+        assert!(!report.warnings.is_empty());
+
+        let st7 = report
+            .stations
+            .iter()
+            .find(|s| s.station_address == 7)
+            .ok_or(ProfibusError::SlaveOffline(7))?;
+        assert_eq!(st7.ident_number, Some(0x7777));
+        assert_eq!(st7.input_bytes, 4);
+        assert_eq!(st7.output_bytes, 0);
+        assert_eq!(st7.cfg_source, ConfigSource::GetCfg);
+        assert!(st7.matched_gsd_model.is_none());
+
+        let st126 = report
+            .stations
+            .iter()
+            .find(|s| s.station_address == 126)
+            .ok_or(ProfibusError::SlaveOffline(126))?;
+        assert!(st126.is_unaddressed_126);
+
+        // Build config (skips 126, auto-maps contiguous %IB/%QB) and bring 3 & 7 into DataExchange
+        let (cfg, gsd_map) = build_config_from_discovery(&report, &opts, &catalog)?;
+        assert_eq!(cfg.slaves.len(), 2);
+        assert_eq!(cfg.slaves[0].io_mapping.input_offset, 16);
+        assert_eq!(cfg.slaves[1].io_mapping.input_offset, 18);
+
+        let mut master = ProfibusDpMaster::new(cfg, &gsd_map, bus, 1024)?;
+        master.set_operate(true);
+        master.poll_cycle(10);
+        master.poll_cycle(20);
+        master.poll_cycle(30);
+        let summary = master.poll_cycle(40);
+        assert_eq!(summary.active_slaves, 2);
+        assert!(!summary.bus_fault);
+        assert_eq!(master.slave_inputs(3), Some([0x11, 0x22].as_slice()));
+        assert_eq!(
+            master.slave_inputs(7),
+            Some([0xAA, 0xBB, 0xCC, 0xDD].as_slice())
+        );
+
         Ok(())
     }
 }

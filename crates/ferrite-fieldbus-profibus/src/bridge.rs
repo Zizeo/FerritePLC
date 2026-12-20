@@ -12,12 +12,14 @@ use ferrite_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ProfibusBaudRate, ProfibusMasterConfig};
+use crate::discovery::{DiscoveryOptions, DiscoveryReport, build_config_from_discovery};
 use crate::error::ProfibusError;
 use crate::gsd::{DEFAULT_FERRITE_RIO_GSD, GsdDevice, parse_gsd};
 use crate::master::{
     AcyclicRequest, AcyclicResponse, MasterState, ProfibusDpMaster, ProfibusTransport,
     SimulatedDpSlave, SimulatedProfibusBus, SlaveRuntimeStatus,
 };
+use crate::serial::SerialProfibusTransport;
 
 /// Cheaply cloneable telemetry snapshot exposed to Studio UI and diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,14 +286,20 @@ enum BusCommand {
     ),
 }
 
-/// Background OS thread runner hosting a simulated PROFIBUS DP master isolated from PLC scans.
+/// Background OS thread runner hosting a PROFIBUS DP master (simulated or live serial RS-485).
 pub struct ProfibusBusService {
     stop_flag: Arc<AtomicBool>,
     cmd_tx: mpsc::Sender<BusCommand>,
+    simulated: bool,
     worker: Option<JoinHandle<()>>,
 }
 
 impl ProfibusBusService {
+    /// Returns `true` when backed by `SimulatedProfibusBus` (fault-injection controls enabled).
+    pub fn is_simulated(&self) -> bool {
+        self.simulated
+    }
+
     /// Starts the built-in 2-slave virtual PROFIBUS DP bus (Station 3 Remote I/O + Station 4 Valve Island).
     pub fn start_demo() -> Result<(Self, ProfibusIoBridge), ProfibusError> {
         let config = ProfibusMasterConfig::demo_default();
@@ -315,6 +323,92 @@ impl ProfibusBusService {
         }
 
         Self::start_simulated(config, &gsd_map, bus, 1024)
+    }
+
+    /// Starts a simulated virtual bus configured directly from an auto-discovery report.
+    pub fn start_from_discovery_demo(
+        report: &DiscoveryReport,
+        opts: &DiscoveryOptions,
+        gsd_catalog: &[GsdDevice],
+    ) -> Result<(Self, ProfibusIoBridge), ProfibusError> {
+        let (config, gsd_map) = build_config_from_discovery(report, opts, gsd_catalog)?;
+        let mut bus = SimulatedProfibusBus::new();
+        for s in &config.slaves {
+            let Some(gsd) = gsd_map.get(&s.station_address) else {
+                continue;
+            };
+            let cfg_bytes = gsd.validate_slave_config(s, config.baud_rate)?;
+            let mut sim_slave = SimulatedDpSlave::from_config(s, cfg_bytes);
+            for (idx, b) in sim_slave.input_data.iter_mut().enumerate() {
+                *b = if s.station_address == 3 {
+                    0x10u8.wrapping_add(idx as u8)
+                } else {
+                    0xA0u8.wrapping_add(idx as u8)
+                };
+            }
+            bus.insert_slave(sim_slave);
+        }
+        Self::start_simulated(config, &gsd_map, bus, 1024)
+    }
+
+    /// Starts a live PROFIBUS DP master over an OS RS-485 serial port (`8E1`).
+    pub fn start_serial(
+        port_name: &str,
+        config: ProfibusMasterConfig,
+        gsd_devices: &HashMap<u8, GsdDevice>,
+        process_image_bytes: usize,
+    ) -> Result<(Self, ProfibusIoBridge), ProfibusError> {
+        let cycle_ms = config.cycle_period_ms.max(5);
+        let transport = SerialProfibusTransport::open(port_name, config.baud_rate, 50)?;
+        let mut master =
+            ProfibusDpMaster::new(config.clone(), gsd_devices, transport, process_image_bytes)?;
+        master.set_operate(true);
+
+        let bridge = ProfibusIoBridge::new(&config);
+        let bridge_thread = bridge.clone();
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_thread = stop_flag.clone();
+        let (cmd_tx, cmd_rx) = mpsc::channel::<BusCommand>();
+
+        let worker = thread::Builder::new()
+            .name("ferrite-profibus-serial".to_string())
+            .spawn(move || {
+                let start = Instant::now();
+                let period = Duration::from_millis(cycle_ms);
+                while !stop_thread.load(Ordering::Relaxed) {
+                    while let Ok(cmd) = cmd_rx.try_recv() {
+                        match cmd {
+                            BusCommand::SetOperate(op) => master.set_operate(op),
+                            BusCommand::Acyclic(req, reply) => {
+                                let res = master.execute_acyclic(req);
+                                let _ = reply.send(res);
+                            }
+                            // Fault injection is intentionally ignored on physical hardware.
+                            BusCommand::SetSlaveOnline(_, _)
+                            | BusCommand::InjectFcsError(_)
+                            | BusCommand::SetSlaveInputBytes(_, _) => {}
+                        }
+                    }
+
+                    let now_ms = start.elapsed().as_millis() as u64;
+                    master.poll_cycle(now_ms);
+                    bridge_thread.publish_from_master(&mut master);
+                    thread::sleep(period);
+                }
+            })
+            .map_err(|e| {
+                ProfibusError::Transport(format!("Failed to spawn PROFIBUS serial thread: {e}"))
+            })?;
+
+        Ok((
+            Self {
+                stop_flag,
+                cmd_tx,
+                simulated: false,
+                worker: Some(worker),
+            },
+            bridge,
+        ))
     }
 
     /// Starts a background thread running `ProfibusDpMaster<SimulatedProfibusBus>`.
@@ -382,6 +476,7 @@ impl ProfibusBusService {
             Self {
                 stop_flag,
                 cmd_tx,
+                simulated: true,
                 worker: Some(worker),
             },
             bridge,

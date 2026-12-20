@@ -12,8 +12,8 @@ use ferrite_project::PouSource;
 
 use crate::alarms_panel::render_alarms_panel;
 use crate::app::{
-    ActiveMenu, ActiveSubmenu, BottomDockTab, BreakpointMode, FerriteStudioApp, Message, SimSpeed,
-    UiTheme, WorkspaceTab,
+    ActiveMenu, ActiveSubmenu, BottomDockTab, BreakpointMode, FerriteStudioApp, Message,
+    ProfibusBaudChoice, ProfibusTarget, SimSpeed, UiTheme, WorkspaceTab,
 };
 use crate::canvas_fbd::render_fbd_editor;
 use crate::canvas_ld::render_ld_editor;
@@ -2625,19 +2625,78 @@ impl FerriteStudioApp {
             }
             BottomDockTab::Profibus => {
                 let is_running = self.profibus_service.is_some();
+                let is_simulated = self
+                    .profibus_service
+                    .as_ref()
+                    .is_some_and(|svc| svc.is_simulated());
                 let snap = self
                     .profibus_bridge
                     .as_ref()
                     .and_then(|b| b.telemetry_snapshot());
+
+                let mut target_options = vec![ProfibusTarget::VirtualDemo];
+                for p in &self.profibus_ports {
+                    target_options.push(ProfibusTarget::SerialPort(p.port_name.clone()));
+                }
+                let can_auto_connect = self
+                    .profibus_discovery_report
+                    .as_ref()
+                    .is_some_and(|r| r.operational_count() > 0);
+
+                let target_picker = pick_list(
+                    target_options,
+                    Some(self.profibus_target.clone()),
+                    Message::ProfibusSelectTarget,
+                )
+                .text_size(11.0)
+                .padding([3, 6])
+                .style(StudioTheme::styled_pick_list);
+
+                let refresh_btn = button(text("Refresh").size(10.5))
+                    .on_press(Message::ProfibusRefreshPorts)
+                    .style(StudioTheme::secondary_button)
+                    .padding([4, 8]);
+
+                let baud_picker = pick_list(
+                    ProfibusBaudChoice::ALL.as_slice(),
+                    Some(self.profibus_baud_choice),
+                    Message::ProfibusSelectBaud,
+                )
+                .text_size(11.0)
+                .padding([3, 6])
+                .style(StudioTheme::styled_pick_list);
+
+                let mut scan_btn = button(
+                    text(if self.profibus_scanning {
+                        self.ui_lang.tr("Scanning...", "Analyse...")
+                    } else {
+                        self.ui_lang.tr("Scan Bus", "Scanner Bus")
+                    })
+                    .size(11.0),
+                )
+                .style(StudioTheme::secondary_button)
+                .padding([4, 10]);
+                if !self.profibus_scanning {
+                    scan_btn = scan_btn.on_press(Message::ProfibusStartScan);
+                }
+
+                let mut connect_btn = button(
+                    text(self.ui_lang.tr("Auto-Connect", "Auto-Connexion")).size(11.0),
+                )
+                .style(StudioTheme::primary_button)
+                .padding([4, 10]);
+                if can_auto_connect && !self.profibus_scanning {
+                    connect_btn = connect_btn.on_press(Message::ProfibusAutoConnect);
+                }
 
                 let start_stop_btn = button(
                     text(if is_running {
                         self.ui_lang.tr("Stop Master", "Arrêter Maître")
                     } else {
                         self.ui_lang
-                            .tr("Start Virtual Master", "Démarrer Maître Virtuel")
+                            .tr("Start Demo", "Démarrer Démo")
                     })
-                    .size(11.5),
+                    .size(11.0),
                 )
                 .on_press(Message::ToggleProfibusMaster)
                 .style(if is_running {
@@ -2645,9 +2704,21 @@ impl FerriteStudioApp {
                 } else {
                     StudioTheme::success_button
                 })
-                .padding([4, 12]);
+                .padding([4, 10]);
 
-                let mut controls_row = row![start_stop_btn].spacing(10).align_y(Alignment::Center);
+                let discovery_row = row![
+                    text("Bus:").size(11).color(StudioTheme::TEXT_MUTED),
+                    target_picker,
+                    refresh_btn,
+                    baud_picker,
+                    scan_btn,
+                    connect_btn,
+                    start_stop_btn,
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center);
+
+                let mut controls_row = row![].spacing(10).align_y(Alignment::Center);
                 if let Some(ref s) = snap {
                     let state_color = if s.bus_fault {
                         StudioTheme::ACCENT_ROSE
@@ -2656,18 +2727,18 @@ impl FerriteStudioApp {
                     } else {
                         StudioTheme::ACCENT_AMBER
                     };
-                    controls_row = controls_row
-                        .push(
-                            text(format!(
-                                "{:?} | {} | Cycles: {} | Err: {}",
-                                s.master_state,
-                                s.baud_rate.label(),
-                                s.cycle_count,
-                                s.frame_errors
-                            ))
-                            .size(11)
-                            .color(state_color),
-                        );
+                    let mode_lbl = if is_simulated { "SIM" } else { "LIVE" };
+                    controls_row = controls_row.push(
+                        text(format!(
+                            "[{mode_lbl}] {:?} | {} | Cycles: {} | Err: {}",
+                            s.master_state,
+                            s.baud_rate.label(),
+                            s.cycle_count,
+                            s.frame_errors
+                        ))
+                        .size(11)
+                        .color(state_color),
+                    );
                     if s.bus_fault {
                         controls_row = controls_row.push(
                             container(
@@ -2684,21 +2755,77 @@ impl FerriteStudioApp {
                 } else {
                     controls_row = controls_row.push(
                         text(self.ui_lang.tr(
-                            "Virtual bus offline (Station 1 Master, Stations 3 & 4 Slaves)",
-                            "Bus virtuel hors ligne (Maître 1, Esclaves 3 & 4)",
+                            "Offline — select Virtual Demo Bus or a USB-RS485 COM port, then click Scan Bus.",
+                            "Hors ligne — choisissez Bus Virtuel Démo ou un port COM USB-RS485, puis cliquez Scanner Bus.",
                         ))
                         .size(11)
                         .color(StudioTheme::TEXT_MUTED),
                     );
                 }
 
-                let mut body = column![controls_row].spacing(8);
+                let mut body = column![discovery_row, controls_row].spacing(6);
 
                 if let Some(ref log) = self.profibus_last_log {
                     body = body.push(
                         text(log.as_str())
                             .size(11)
                             .color(StudioTheme::TEXT_SECONDARY),
+                    );
+                }
+
+                if let Some(ref report) = self.profibus_discovery_report
+                    && !report.stations.is_empty()
+                {
+                    let mut disc_col = column![
+                        text(format!(
+                            "Discovered on {} @ {} ({} operational / {} total)",
+                            report.interface_label,
+                            report.baud_rate.label(),
+                            report.operational_count(),
+                            report.stations.len()
+                        ))
+                        .size(10.5)
+                        .color(StudioTheme::ACCENT_CYAN)
+                    ]
+                    .spacing(2);
+                    for d in &report.stations {
+                        let ident_txt = d
+                            .ident_number
+                            .map(|id| format!("0x{id:04X}"))
+                            .unwrap_or_else(|| "n/a".to_string());
+                        let model_txt = d
+                            .matched_gsd_model
+                            .as_deref()
+                            .unwrap_or("Unknown (Get_Cfg)");
+                        let badge = if d.is_unaddressed_126 {
+                            " [UNADDRESSED 126]"
+                        } else {
+                            ""
+                        };
+                        let col = if d.is_unaddressed_126 {
+                            StudioTheme::ACCENT_AMBER
+                        } else {
+                            StudioTheme::TEXT_SECONDARY
+                        };
+                        disc_col = disc_col.push(
+                            text(format!(
+                                "  #{:<3} Ident={} | {} | {}B IN / {}B OUT ({}){badge}",
+                                d.station_address,
+                                ident_txt,
+                                model_txt,
+                                d.input_bytes,
+                                d.output_bytes,
+                                d.cfg_source.label()
+                            ))
+                            .size(10.5)
+                            .color(col),
+                        );
+                    }
+                    body = body.push(
+                        container(disc_col)
+                            .padding([6, 10])
+                            .style(StudioTheme::card_style)
+                            .width(Length::Fill),
                     );
                 }
 
@@ -2743,6 +2870,30 @@ impl FerriteStudioApp {
                             )
                         );
                         let addr = st.station_address;
+                        let mut actions_row = row![].spacing(4).width(Length::FillPortion(3));
+                        if is_simulated {
+                            actions_row = actions_row
+                                .push(
+                                    button(
+                                        text(if is_dropped { "Restore" } else { "Drop" }).size(10),
+                                    )
+                                    .on_press(Message::ProfibusToggleSlaveOnline(addr))
+                                    .style(StudioTheme::secondary_button)
+                                    .padding([2, 6]),
+                                )
+                                .push(
+                                    button(text("FCS Err").size(10))
+                                        .on_press(Message::ProfibusInjectFcsError(addr))
+                                        .style(StudioTheme::secondary_button)
+                                        .padding([2, 6]),
+                                );
+                        }
+                        actions_row = actions_row.push(
+                            button(text("Diag").size(10))
+                                .on_press(Message::ProfibusReadDiagnostics(addr))
+                                .style(StudioTheme::secondary_button)
+                                .padding([2, 6]),
+                        );
                         let r = row![
                             text(format!("#{addr}")).size(11).color(StudioTheme::ACCENT_CYAN).width(Length::Fixed(42.0)),
                             text(st.name.clone()).size(11).style(StudioTheme::text_primary_style).width(Length::FillPortion(2)),
@@ -2761,24 +2912,7 @@ impl FerriteStudioApp {
                                 .size(10.5)
                                 .color(StudioTheme::TEXT_SECONDARY)
                                 .width(Length::FillPortion(2)),
-                            row![
-                                button(
-                                    text(if is_dropped { "Restore" } else { "Drop" }).size(10),
-                                )
-                                .on_press(Message::ProfibusToggleSlaveOnline(addr))
-                                .style(StudioTheme::secondary_button)
-                                .padding([2, 6]),
-                                button(text("FCS Err").size(10))
-                                    .on_press(Message::ProfibusInjectFcsError(addr))
-                                    .style(StudioTheme::secondary_button)
-                                    .padding([2, 6]),
-                                button(text("Diag").size(10))
-                                    .on_press(Message::ProfibusReadDiagnostics(addr))
-                                    .style(StudioTheme::secondary_button)
-                                    .padding([2, 6]),
-                            ]
-                            .spacing(4)
-                            .width(Length::FillPortion(3)),
+                            actions_row,
                         ]
                         .spacing(8)
                         .align_y(Alignment::Center);

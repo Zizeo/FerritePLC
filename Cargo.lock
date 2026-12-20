@@ -1687,6 +1687,7 @@ dependencies = [
  "ferrite-project",
  "ferrite-runtime",
  "serde",
+ "serialport",
  "thiserror 2.0.21",
  "toml 0.8.23",
 ]

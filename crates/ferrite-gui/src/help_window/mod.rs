@@ -782,6 +782,11 @@ pub static TOPIC_CATALOG: &[HelpTopicMeta] = &[
             "dropout",
             "diagnostics",
             "bus fault",
+            "auto-discovery",
+            "get_cfg",
+            "com",
+            "rs485",
+            "auto-baud",
         ],
     },
     // 9. Hardware & Embedded HAL
@@ -865,6 +870,8 @@ pub static TOPIC_CATALOG: &[HelpTopicMeta] = &[
             "explorer",
             "rename",
             "reorder",
+            "status bar",
+            "profibus",
         ],
     },
     HelpTopicMeta {
@@ -888,6 +895,8 @@ pub static TOPIC_CATALOG: &[HelpTopicMeta] = &[
             "zoom",
             "marquee",
             "wiring",
+            "escape",
+            "esc",
         ],
     },
     HelpTopicMeta {
@@ -1060,11 +1069,11 @@ pub fn view_help_window<'a>(
                 StudioTheme::ghost_button
             };
 
-            let topic_btn = button(text(topic_title).size(11.5).style(if is_active {
-                text_primary_style
+            let topic_btn = button(if is_active {
+                text(topic_title).size(11.5).color(iced::Color::WHITE)
             } else {
-                text_secondary_style
-            }))
+                text(topic_title).size(11.5).style(text_secondary_style)
+            })
             .width(Length::Fill)
             .on_press(crate::app::Message::SelectHelpTopic(topic_meta.id))
             .style(btn_style)

@@ -5,12 +5,15 @@ use iced::Task;
 use ferrite_core::{IecType, IecValue, RuntimeError};
 use ferrite_fieldbus_modbus::{ModbusRequest, ModbusResponse, ModbusTcpClient, ModbusTcpServer};
 use ferrite_fieldbus_profibus::{
-    AcyclicRequest, AcyclicResponse, ProfibusBusService, ProfibusMasterConfig,
-    build_profibus_alarm_definitions,
+    AcyclicRequest, AcyclicResponse, DiscoveryOptions, ProfibusBusService, ProfibusMasterConfig,
+    build_config_from_discovery, build_profibus_alarm_definitions, discover_demo_bus,
+    discover_on_serial, list_available_ports, load_gsd_catalog_from_dir,
 };
 use ferrite_runtime::{PlcRuntime, ScanTelemetry};
 
-use crate::app::{BottomDockTab, BreakpointMode, FerriteStudioApp, Message};
+use crate::app::{
+    BottomDockTab, BreakpointMode, FerriteStudioApp, Message, ProfibusBaudChoice, ProfibusTarget,
+};
 use crate::digital_twin::{
     AccessMode, ActiveResize, BlinkConfig, ButtonActionMode, DigitalTwinWorkspace, ElementKind,
     ResizeHandle, TwinMode, VariableBinding, hex_to_rgb, hsv_to_rgb,
@@ -400,6 +403,125 @@ impl FerriteStudioApp {
         }
     }
 
+    fn profibus_discovery_options(&self) -> DiscoveryOptions {
+        let mut opts = DiscoveryOptions::default();
+        if let ProfibusBaudChoice::Fixed(b) = self.profibus_baud_choice {
+            opts.baud_candidates = vec![b];
+        }
+        opts
+    }
+
+    pub fn profibus_start_scan(&mut self) {
+        if self.profibus_scanning {
+            return;
+        }
+        let target = self.profibus_target.clone();
+        let opts = self.profibus_discovery_options();
+        let gsd_dir = self.project.root_dir.join("fieldbus");
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.profibus_scan_rx = Some(rx);
+        self.profibus_scanning = true;
+        self.profibus_last_log = Some(format!("Scanning {target} ({})...", self.profibus_baud_choice));
+
+        let _ = std::thread::Builder::new()
+            .name("ferrite-profibus-scan".to_string())
+            .spawn(move || {
+                let catalog = load_gsd_catalog_from_dir(&gsd_dir);
+                let result = match target {
+                    ProfibusTarget::VirtualDemo => {
+                        discover_demo_bus(&opts, &catalog).map_err(|e| e.to_string())
+                    }
+                    ProfibusTarget::SerialPort(ref port_name) => {
+                        discover_on_serial(port_name, &opts, &catalog).map_err(|e| e.to_string())
+                    }
+                };
+                let _ = tx.send(result);
+            });
+    }
+
+    pub fn profibus_poll_scan_result(&mut self) {
+        let received = self
+            .profibus_scan_rx
+            .as_ref()
+            .and_then(|rx| match rx.try_recv() {
+                Ok(res) => Some(res),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("PROFIBUS scan thread terminated unexpectedly".to_string()))
+                }
+            });
+
+        if let Some(res) = received {
+            self.profibus_scan_rx = None;
+            self.profibus_scanning = false;
+            match res {
+                Ok(report) => {
+                    let op = report.operational_count();
+                    let total = report.stations.len();
+                    let baud_lbl = report.baud_rate.label();
+                    self.profibus_last_log = Some(format!(
+                        "Scan complete on {}: found {total} station(s) ({op} operational) at {baud_lbl}.",
+                        report.interface_label
+                    ));
+                    self.profibus_discovery_report = Some(report);
+                }
+                Err(err) => {
+                    self.profibus_last_log = Some(format!("PROFIBUS scan failed: {err}"));
+                }
+            }
+        }
+    }
+
+    pub fn profibus_auto_connect(&mut self) {
+        let Some(ref report) = self.profibus_discovery_report else {
+            self.profibus_last_log = Some("Run 'Scan Bus' first to discover stations.".to_string());
+            return;
+        };
+        let opts = self.profibus_discovery_options();
+        let catalog = load_gsd_catalog_from_dir(&self.project.root_dir.join("fieldbus"));
+
+        let started = match &self.profibus_target {
+            ProfibusTarget::VirtualDemo => {
+                ProfibusBusService::start_from_discovery_demo(report, &opts, &catalog)
+                    .map(|(s, b)| (s, b, report.baud_rate, report.operational_count()))
+            }
+            ProfibusTarget::SerialPort(port_name) => {
+                build_config_from_discovery(report, &opts, &catalog).and_then(|(cfg, gsd_map)| {
+                    let count = cfg.slaves.len();
+                    let baud = cfg.baud_rate;
+                    ProfibusBusService::start_serial(port_name, cfg, &gsd_map, 1024)
+                        .map(|(s, b)| (s, b, baud, count))
+                })
+            }
+        };
+
+        match started {
+            Ok((svc, bridge, baud, count)) => {
+                if let Some(rt) = &mut self.runtime
+                    && let Ok((cfg, _)) = build_config_from_discovery(report, &opts, &catalog)
+                {
+                    for def in build_profibus_alarm_definitions(&cfg) {
+                        if rt.tags.tag_id(&def.tag).is_some()
+                            && !rt.alarms.iter().any(|a| a.definition.id == def.id)
+                        {
+                            rt.register_alarm_definition(def);
+                        }
+                    }
+                }
+                self.profibus_service = Some(svc);
+                self.profibus_bridge = Some(bridge);
+                self.profibus_last_log = Some(format!(
+                    "Auto-connected {count} station(s) on {} at {}.",
+                    self.profibus_target,
+                    baud.label()
+                ));
+            }
+            Err(e) => {
+                self.profibus_last_log = Some(format!("Auto-connect failed: {e}"));
+            }
+        }
+    }
+
     pub fn write_twin_bool_variable(&mut self, var_id: &str, value: bool) {
         let next_val = IecValue::Bool(value);
         if let Ok(mut lock) = self.shared_io.write() {
@@ -750,6 +872,34 @@ impl FerriteStudioApp {
             }
             Message::ProfibusReadDiagnostics(station) => {
                 self.profibus_read_diagnostics(station);
+                Task::none()
+            }
+            Message::ProfibusRefreshPorts => {
+                self.profibus_ports = list_available_ports();
+                self.profibus_last_log = Some(format!(
+                    "Detected {} serial port(s).",
+                    self.profibus_ports.len()
+                ));
+                Task::none()
+            }
+            Message::ProfibusSelectTarget(target) => {
+                self.profibus_target = target;
+                Task::none()
+            }
+            Message::ProfibusSelectBaud(choice) => {
+                self.profibus_baud_choice = choice;
+                Task::none()
+            }
+            Message::ProfibusStartScan => {
+                self.profibus_start_scan();
+                Task::none()
+            }
+            Message::ProfibusAutoConnect => {
+                self.profibus_auto_connect();
+                Task::none()
+            }
+            Message::ProfibusUiPoll => {
+                self.profibus_poll_scan_result();
                 Task::none()
             }
             Message::AcknowledgeAlarm(id) => {

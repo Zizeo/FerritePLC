@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::config::{MIN_DP_DIAG_LEN, ProfibusMasterConfig, ProfibusSlaveConfig};
 use crate::error::ProfibusError;
 use crate::frame::{
-    DPV1_FN_ERR_MASK, DPV1_FN_READ, DPV1_FN_WRITE, FC_REQUEST_DATA_EXCHANGE, FC_REQUEST_SRD_HIGH,
-    FC_RESPONSE_DATA_EXCHANGE, FC_RESPONSE_OK, FdlFrame, SAP_CHK_CFG, SAP_DPV1_MSAC1, SAP_SET_PRM,
-    SAP_SLAVE_DIAG,
+    DPV1_FN_ERR_MASK, DPV1_FN_READ, DPV1_FN_WRITE, FC_REQUEST_DATA_EXCHANGE, FC_REQUEST_FDL_STATUS,
+    FC_REQUEST_SRD_HIGH, FC_RESPONSE_DATA_EXCHANGE, FC_RESPONSE_FDL_STATUS_OK, FC_RESPONSE_OK,
+    FdlFrame, SAP_CHK_CFG, SAP_DPV1_MSAC1, SAP_GET_CFG, SAP_SET_PRM, SAP_SLAVE_DIAG,
 };
 use crate::gsd::{GsdDevice, decode_dp_config_bytes};
 
@@ -310,15 +310,16 @@ impl ProfibusTransport for SimulatedProfibusBus {
         self.tx_frames = self.tx_frames.saturating_add(1);
         let req = FdlFrame::decode(request)?;
 
-        let (da, sa, dsap, du) = match req {
+        let (da, sa, fc, dsap, du) = match req {
             FdlFrame::Variable {
                 da,
                 sa,
+                fc,
                 dsap,
                 du,
                 ..
-            } => (da, sa, dsap, du),
-            FdlFrame::FixedNoData { da, sa, .. } => (da, sa, None, Vec::new()),
+            } => (da, sa, fc, dsap, du),
+            FdlFrame::FixedNoData { da, sa, fc } => (da, sa, fc, None, Vec::new()),
             FdlFrame::ShortAck => return Ok(vec![crate::frame::SC]),
         };
 
@@ -334,6 +335,19 @@ impl ProfibusTransport for SimulatedProfibusBus {
         }
 
         let resp_frame = match dsap {
+            None if fc == FC_REQUEST_FDL_STATUS => FdlFrame::FixedNoData {
+                da: sa,
+                sa: da,
+                fc: FC_RESPONSE_FDL_STATUS_OK,
+            },
+            Some(SAP_GET_CFG) => FdlFrame::Variable {
+                da: sa,
+                sa: da,
+                fc: FC_RESPONSE_OK,
+                dsap: Some(SAP_GET_CFG),
+                ssap: Some(SAP_GET_CFG),
+                du: slave.expected_cfg_bytes.clone(),
+            },
             Some(SAP_SET_PRM) => {
                 // Set_Prm payload: [status, wd_fact1, wd_fact2, min_tsdr, ident_hi, ident_lo, group_ident, user_prm...]
                 if du.len() < 7 {

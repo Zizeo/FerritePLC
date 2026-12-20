@@ -41,12 +41,12 @@ pub(super) fn render_fieldbus_tcp_iot<'a, Message: 'a>(lang: UiLanguage) -> Elem
                 lang.tr("Access", "Accès"),
             ],
             &[
-                &["00001-01000 (0..999)", "FC01, FC05, FC15", "%QX0.0 .. %QX124.7", "Read / Write"],
-                &["01001-02000 (1000..1999)", "FC01, FC05, FC15", "%MX0.0 .. %MX124.7", "Read / Write"],
-                &["10001-11000 (0..999)", "FC02", "%IX0.0 .. %IX124.7", "Read Only"],
-                &["30001-30512 (0..511)", "FC04", "%IW0 .. %IW511", "Read Only"],
-                &["40001-40512 (0..511)", "FC03, FC06, FC16", "%MW0 .. %MW511", "Read / Write"],
-                &["41001-41512 (1000..1511)", "FC03, FC06, FC16", "%QW0 .. %QW511", "Read / Write"],
+                &["00001-01000 (0..999)", "FC01, FC05, FC15", "%QX0.0 .. %QX124.7", lang.tr("Read / Write", "Lecture / Écriture")],
+                &["01001-02000 (1000..1999)", "FC01, FC05, FC15", "%MX0.0 .. %MX124.7", lang.tr("Read / Write", "Lecture / Écriture")],
+                &["10001-11000 (0..999)", "FC02", "%IX0.0 .. %IX124.7", lang.tr("Read Only", "Lecture Seule")],
+                &["30001-30512 (0..511)", "FC04", "%IW0 .. %IW511", lang.tr("Read Only", "Lecture Seule")],
+                &["40001-40512 (0..511)", "FC03, FC06, FC16", "%MW0 .. %MW511", lang.tr("Read / Write", "Lecture / Écriture")],
+                &["41001-41512 (1000..1511)", "FC03, FC06, FC16", "%QW0 .. %QW511", lang.tr("Read / Write", "Lecture / Écriture")],
             ],
         ),
         section_title(lang.tr("OPC UA & MQTT (`Rust Library` — `ferrite-fieldbus-iot`)", "OPC UA & MQTT (`Bibliothèque Rust`)")),
@@ -104,12 +104,20 @@ pub(super) fn render_fieldbus_modbus_rtu<'a, Message: 'a>(
                 &[lang.tr("Broadcast (Addr 0)", "Diffusion (Adr 0)"), lang.tr("`RtuMaster` returns immediately without waiting for reply; `RtuSlave` updates `ProcessImage` silently.", "`RtuMaster` retourne immédiatement ; `RtuSlave` applique sur `ProcessImage` sans répondre.")],
             ],
         ),
-        code_snippet(
-            "+-------------+-------------------+----------------+----------------+\n\
-             | Slave Addr  | Function Code     | Data Field     | CRC-16 Check   |\n\
-             |  (1 Byte)   | (FC 01..16, 1 B)  | (0..252 Bytes) | (2 Bytes, L+H) |\n\
-             +-------------+-------------------+----------------+----------------+"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "+-------------+-------------------+----------------+----------------+\n",
+                "| Slave Addr  | Function Code     | Data Field     | CRC-16 Check   |\n",
+                "|  (1 Byte)   | (FC 01..16, 1 B)  | (0..252 Bytes) | (2 Bytes, L+H) |\n",
+                "+-------------+-------------------+----------------+----------------+"
+            ),
+            concat!(
+                "+---------------+---------------------+------------------+------------------+\n",
+                "| Adr. Esclave  | Code Fonction       | Données          | Contrôle CRC-16  |\n",
+                "|   (1 Octet)   |  (FC 01..16, 1 o)   | (0..252 Octets)  |   (2 o, L+H)     |\n",
+                "+---------------+---------------------+------------------+------------------+"
+            ),
+        )),
     ]
     .spacing(12)
     .into()
@@ -143,13 +151,14 @@ pub(super) fn render_fieldbus_profibus_dp<'a, Message: 'a>(
                 &[lang.tr("Lifecycle", "Cycle de Vie"), lang.tr("`Offline -> GsdValidated -> Parameterized (Set_Prm SAP 61) -> Configured (Chk_Cfg SAP 62) -> DataExchange -> Faulted -> Recovering`.", "`Offline -> GsdValidated -> Parameterized (Set_Prm) -> Configured (Chk_Cfg) -> DataExchange -> Faulted -> Recovering`.")],
                 &[lang.tr("I/O & Quality Flags", "E/S & Qualité"), lang.tr("Demo maps Station 3 (`%IB16..17 / %QB16..17`) and Station 4 (`%IB18..21 / %QB18..19`), writing bus/slave quality bytes at `%MB100+` and optional `PB_*` tags/ISA-18.2 alarms.", "Démo : Station 3 (`%IB16..17 / %QB16..17`) et Station 4 (`%IB18..21 / %QB18..19`), état bus/esclaves sur `%MB100+` et tags/alarmes `PB_*`.")],
                 &[lang.tr("Acyclic DP-V1", "Acyclique DP-V1"), lang.tr("`ReadDiagnostics` (SAP 60, 6-byte header + extended diag) and DP-V1 `ReadParameter`/`WriteParameter` (SAP 51).", "`ReadDiagnostics` (SAP 60) et `ReadParameter`/`WriteParameter` DP-V1 (SAP 51).")],
+                &[lang.tr("Auto-Discovery", "Auto-Découverte"), lang.tr("Select `Virtual Demo Bus` or an auto-detected USB-RS485 `COM` port (`8E1` framing), pick `Auto-Baud` (`9.6k–187.5k`) or a fixed rate, click `Scan Bus` (`FDL_Status` Live List -> `Slave_Diag` Ident_Number -> `Get_Cfg` SAP 59 -> GSD match), then `Auto-Connect`. Station `126` is flagged and excluded from cyclic I/O.", "Choisissez `Bus Virtuel Démo` ou un port `COM` USB-RS485 (`8E1`), `Auto-Baud` (`9.6k–187.5k`) ou vitesse fixe, cliquez `Scanner Bus` (`FDL_Status` -> `Slave_Diag` -> `Get_Cfg` SAP 59 -> GSD), puis `Auto-Connexion`.")],
             ],
         ),
         callout_box(
-            lang.tr("Studio Fault-Injection Controls", "Contrôles d'Injection de Défauts"),
+            lang.tr("Studio Fault-Injection & Physical RS-485 Notes", "Injection de Défauts & Notes RS-485"),
             lang.tr(
-                "In the Studio Bottom Dock `PROFIBUS DP` tab: click `Start Virtual Master`, then use `Drop`/`Restore` (dropout + fail-safe zeroing + automatic recovery), `FCS Err` (single frame checksum corruption), or `Diag` (acyclic DP-V0 `Slave_Diag` query). See `examples/my_automation_plant/fieldbus/profibus.toml` and `ferrite_rio.gsd`.",
-                "Dans l'onglet `PROFIBUS DP` : cliquez `Démarrer Maître Virtuel`, puis utilisez `Drop`/`Restore`, `FCS Err` ou `Diag`. Voir `examples/my_automation_plant/fieldbus/profibus.toml` et `ferrite_rio.gsd`."
+                "On Virtual Demo Bus, use `Drop`/`Restore` and `FCS Err` to test fault propagation and automatic recovery (`Diag` works in both SIM and LIVE modes). Bare USB-RS485 adapters work best at 9.6–187.5 kbps and require powered Pin 6 (+5V VP) bus termination; dedicated vendor cards (Siemens/Softing/Hilscher) require a vendor SDK implementing `ProfibusTransport`.",
+                "Sur le bus virtuel, utilisez `Drop`/`Restore` et `FCS Err` (`Diag` fonctionne en SIM et LIVE). Les adaptateurs USB-RS485 simples conviennent surtout à 9.6–187.5 kbps avec terminaison Pin 6 (+5V VP) alimentée."
             ),
             StudioTheme::ACCENT_CYAN,
         ),
@@ -190,28 +199,28 @@ pub(super) fn render_hardware_rpi<'a, Message: 'a>(lang: UiLanguage) -> Element<
             ],
         ),
         section_title(lang.tr("40-Pin Header Pinout", "Schéma du Connecteur 40 Broches")),
-        code_snippet(
-            "               3.3V DC (1)  (2)  5V DC\n\
-             (GPIO 2 / I2C SDA) (3)  (4)  5V DC\n\
-             (GPIO 3 / I2C SCL) (5)  (6)  Ground\n\
-                      (GPIO 4) (7)  (8)  (GPIO 14 / UART TX)\n\
-                        Ground (9)  (10) (GPIO 15 / UART RX)\n\
-                     (GPIO 17) (11) (12) (GPIO 18 / PWM0)\n\
-                     (GPIO 27) (13) (14) Ground\n\
-                     (GPIO 22) (15) (16) (GPIO 23)\n\
-                       3.3V DC (17) (18) (GPIO 24)\n\
-            (GPIO 10 / SPI MOSI) (19) (20) Ground\n\
-            (GPIO 9  / SPI MISO) (21) (22) (GPIO 25)\n\
-            (GPIO 11 / SPI SCLK) (23) (24) (GPIO 8 / SPI CE0)\n\
-                        Ground (25) (26) (GPIO 7 / SPI CE1)\n\
-                     (ID_SD I2C) (27) (28) (ID_SC I2C)\n\
-                      (GPIO 5) (29) (30) Ground\n\
-                      (GPIO 6) (31) (32) (GPIO 12 / PWM0)\n\
-                     (GPIO 13) (33) (34) Ground\n\
-                     (GPIO 19) (35) (36) (GPIO 16)\n\
-                     (GPIO 26) (37) (38) (GPIO 20)\n\
-                        Ground (39) (40) (GPIO 21)"
-        ),
+        code_snippet(concat!(
+            "               3.3V DC (1)  (2)  5V DC\n",
+            "    (GPIO 2 / I2C SDA) (3)  (4)  5V DC\n",
+            "    (GPIO 3 / I2C SCL) (5)  (6)  Ground\n",
+            "              (GPIO 4) (7)  (8)  (GPIO 14 / UART TX)\n",
+            "                Ground (9)  (10) (GPIO 15 / UART RX)\n",
+            "             (GPIO 17) (11) (12) (GPIO 18 / PWM0)\n",
+            "             (GPIO 27) (13) (14) Ground\n",
+            "             (GPIO 22) (15) (16) (GPIO 23)\n",
+            "               3.3V DC (17) (18) (GPIO 24)\n",
+            "   (GPIO 10 / SPI MOSI)(19) (20) Ground\n",
+            "   (GPIO 9  / SPI MISO)(21) (22) (GPIO 25)\n",
+            "   (GPIO 11 / SPI SCLK)(23) (24) (GPIO 8 / SPI CE0)\n",
+            "                Ground (25) (26) (GPIO 7 / SPI CE1)\n",
+            "           (ID_SD I2C) (27) (28) (ID_SC I2C)\n",
+            "              (GPIO 5) (29) (30) Ground\n",
+            "              (GPIO 6) (31) (32) (GPIO 12 / PWM0)\n",
+            "             (GPIO 13) (33) (34) Ground\n",
+            "             (GPIO 19) (35) (36) (GPIO 16)\n",
+            "             (GPIO 26) (37) (38) (GPIO 20)\n",
+            "                Ground (39) (40) (GPIO 21)"
+        )),
         callout_box(
             lang.tr("Studio Visualizer Color Coding", "Code Couleur du Visualiseur Studio"),
             lang.tr(
