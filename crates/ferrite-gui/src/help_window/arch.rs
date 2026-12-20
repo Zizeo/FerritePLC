@@ -56,8 +56,8 @@ pub(super) fn render_arch_scan_loop<'a, Message: 'a>(lang: UiLanguage) -> Elemen
                     "3",
                     lang.tr("Output Scan", "Écriture Sorties"),
                     lang.tr(
-                        "Commits %Q output memory to the hardware output buffer (applying any active output forces), ready for HAL GPIO, Modbus TCP, and Digital Twin snapshots.",
-                        "Transfère la mémoire de sortie %Q vers le tampon matériel (avec application des forçages actifs) pour le HAL GPIO, Modbus TCP et le Jumeau Numérique.",
+                        "Commits %Q output memory to the hardware output buffer (applying any active output forces), ready for HAL GPIO, Modbus TCP, PROFIBUS DP, and Digital Twin snapshots.",
+                        "Transfère la mémoire de sortie %Q vers le tampon matériel (avec application des forçages actifs) pour le HAL GPIO, Modbus TCP, PROFIBUS DP et le Jumeau Numérique.",
                     ),
                 ],
                 &[
@@ -70,15 +70,26 @@ pub(super) fn render_arch_scan_loop<'a, Message: 'a>(lang: UiLanguage) -> Elemen
                 ],
             ],
         ),
-        code_snippet(
-            "+--------------+      +-----------------+      +--------------+      +-------------------+\n\
-             | 1. Input     | ---> | 2. Tasks & POUs | ---> | 3. Output    | ---> | 4. Watchdog,      |\n\
-             |    Scan %I   |      |    (LD/SFC/ST/  |      |    Scan %Q   |      |    Trace & Alarms |\n\
-             |              |      |     FBD)        |      |              |      |                   |\n\
-             +--------------+      +-----------------+      +--------------+      +-------------------+\n\
-                    ^                                                                      |\n\
-                    +------------------------- Next Cycle Tick ----------------------------+"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "+--------------+      +-----------------+      +--------------+      +-------------------+\n",
+                "| 1. Input     | ---> | 2. Tasks & POUs | ---> | 3. Output    | ---> | 4. Watchdog,      |\n",
+                "|    Scan %I   |      |    (LD/SFC/ST/  |      |    Scan %Q   |      |    Trace & Alarms |\n",
+                "|              |      |     FBD)        |      |              |      |                   |\n",
+                "+--------------+      +-----------------+      +--------------+      +-------------------+\n",
+                "       ^                                                                      |\n",
+                "       +------------------------- Next Cycle Tick ----------------------------+"
+            ),
+            concat!(
+                "+--------------+      +-----------------+      +--------------+      +-------------------+\n",
+                "| 1. Lecture   | ---> | 2. Tâches &     | ---> | 3. Écriture  | ---> | 4. Watchdog,      |\n",
+                "|    %I        |      |    POUs (LD/SFC |      |    %Q        |      |    Trace & Alarmes|\n",
+                "|              |      |    /ST/FBD)     |      |              |      |                   |\n",
+                "+--------------+      +-----------------+      +--------------+      +-------------------+\n",
+                "       ^                                                                      |\n",
+                "       +--------------------------- Cycle Suivant ----------------------------+"
+            ),
+        )),
         callout_box(
             lang.tr("Virtual Clock & Per-Task Watchdog", "Horloge Virtuelle & Watchdog par Tâche"),
             lang.tr(
@@ -104,21 +115,42 @@ pub(super) fn render_arch_project_files<'a, Message: 'a>(lang: UiLanguage) -> El
             "Les projets FerritePLC sont des répertoires autonomes et lisibles sous Git, pilotés par un manifeste TOML (FerriteProject.fplc) avec schema_version = 1."
         )),
         section_title(lang.tr("On-Disk Project Directory", "Arborescence du Projet sur Disque")),
-        code_snippet(
-            "my_automation_plant/\n\
-             ├── FerriteProject.fplc        # Manifest (schema_version, name, scan_cycle_ms, watchdog_us, [[tasks]], [[pous]])\n\
-             ├── symbols/\n\
-             │   ├── global_tags.toml       # Global tags (%I/%Q/%M bindings, IEC types, initial_value, retain, comment)\n\
-             │   └── fb_instances.toml      # Shared Function Block instances (TON, CTU, PID_MIXED, etc.)\n\
-             ├── pous/\n\
-             │   ├── main_safety.ld.json    # Ladder Diagram POU (JSON AST)\n\
-             │   ├── batch_seq.sfc.json     # Grafcet / SFC sequence POU (JSON AST)\n\
-             │   ├── math_pid.st            # Structured Text POU (plain UTF-8 text)\n\
-             │   └── pump_ctrl.fbd.json     # Function Block Diagram POU (JSON AST + local composites)\n\
-             └── sim/\n\
-                 ├── scenarios.toml         # Headless stimulus & assertion test scenarios\n\
-                 └── digital_twin.json      # 2D Digital Twin HMI/SCADA mimic layout"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "my_automation_plant/\n",
+                "├── FerriteProject.fplc        # Manifest (schema_version, name, scan_cycle_ms, watchdog_us, [[tasks]], [[pous]])\n",
+                "├── symbols/\n",
+                "│   ├── global_tags.toml       # Global tags (%I/%Q/%M bindings, IEC types, initial_value, retain, comment)\n",
+                "│   └── fb_instances.toml      # Shared Function Block instances (TON, CTU, PID_MIXED, etc.)\n",
+                "├── pous/\n",
+                "│   ├── main_safety.ld.json    # Ladder Diagram POU (JSON AST)\n",
+                "│   ├── batch_seq.sfc.json     # Grafcet / SFC sequence POU (JSON AST)\n",
+                "│   ├── cip_clean.sfc.json     # CIP cleaning SFC sequence POU (JSON AST)\n",
+                "│   ├── math_pid.st            # Structured Text POU (plain UTF-8 text)\n",
+                "│   └── pump_ctrl.fbd.json     # Function Block Diagram POU (JSON AST + local composites)\n",
+                "├── fieldbus/                  # Optional PROFIBUS DP configuration (profibus.toml, *.gsd)\n",
+                "└── sim/\n",
+                "    ├── scenarios.toml         # Headless stimulus & assertion test scenarios\n",
+                "    └── digital_twin.json      # 2D Digital Twin HMI/SCADA mimic layout"
+            ),
+            concat!(
+                "my_automation_plant/\n",
+                "├── FerriteProject.fplc        # Manifeste (schema_version, name, scan_cycle_ms, watchdog_us, [[tasks]], [[pous]])\n",
+                "├── symbols/\n",
+                "│   ├── global_tags.toml       # Variables globales (liaisons %I/%Q/%M, types CEI, initial_value, retain, comment)\n",
+                "│   └── fb_instances.toml      # Instances de Blocs Fonctionnels partagées (TON, CTU, PID_MIXED, etc.)\n",
+                "├── pous/\n",
+                "│   ├── main_safety.ld.json    # POU Ladder / Schéma à Contacts (AST JSON)\n",
+                "│   ├── batch_seq.sfc.json     # POU Séquence Grafcet / SFC (AST JSON)\n",
+                "│   ├── cip_clean.sfc.json     # POU Séquence NEP / CIP Grafcet (AST JSON)\n",
+                "│   ├── math_pid.st            # POU Texte Structuré (texte brut UTF-8)\n",
+                "│   └── pump_ctrl.fbd.json     # POU Schéma de Blocs Fonctionnels (AST JSON + composites locaux)\n",
+                "├── fieldbus/                  # Configuration PROFIBUS DP optionnelle (profibus.toml, *.gsd)\n",
+                "└── sim/\n",
+                "    ├── scenarios.toml         # Scénarios de test sans écran (stimuli & assertions)\n",
+                "    └── digital_twin.json      # Synoptique IHM/SCADA du Jumeau Numérique 2D"
+            ),
+        )),
         section_title(lang.tr("Per-User Studio Configuration Files", "Fichiers de Configuration Utilisateur")),
         paragraph(lang.tr(
             "Global Studio preferences (language and Dark/Light theme in settings.json) and reusable custom ST Function Blocks (custom_fbd_library.json) are stored in your OS user configuration directory: %APPDATA%\\FerritePLC\\ on Windows, or $XDG_CONFIG_HOME/ferrite_plc/ (~/.ferrite_plc/ fallback) on Linux/macOS.",

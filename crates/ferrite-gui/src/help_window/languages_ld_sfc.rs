@@ -37,7 +37,10 @@ pub(super) fn render_ld_contacts<'a, Message: 'a>(lang: UiLanguage) -> Element<'
                 "Passes power flow when incoming power is TRUE and the bound tag evaluates to TRUE (1).",
                 "Transmet le flux lorsque l'alimentation amont et la variable associée valent VRAI (1).",
             ),
-            "--[ Start_Button ]--  (Conducts when Start_Button is TRUE)",
+            lang.tr(
+                "--[ Start_Button ]--  (Conducts when Start_Button is TRUE)",
+                "--[ Start_Button ]--  (Conduit lorsque Start_Button vaut VRAI)",
+            ),
         ),
         symbol_card(
             "--[/]--",
@@ -47,7 +50,10 @@ pub(super) fn render_ld_contacts<'a, Message: 'a>(lang: UiLanguage) -> Element<'
                 "Passes power flow when incoming power is TRUE and the bound tag evaluates to FALSE (0).",
                 "Transmet le flux lorsque l'alimentation amont est VRAIE et la variable vaut FAUX (0).",
             ),
-            "--[/ E_Stop_Pushed ]--  (Conducts while E_Stop_Pushed is FALSE)",
+            lang.tr(
+                "--[/ E_Stop_Pushed ]--  (Conducts while E_Stop_Pushed is FALSE)",
+                "--[/ E_Stop_Pushed ]--  (Conduit tant que E_Stop_Pushed vaut FAUX)",
+            ),
         ),
         symbol_card(
             "--[P]--",
@@ -57,7 +63,10 @@ pub(super) fn render_ld_contacts<'a, Message: 'a>(lang: UiLanguage) -> Element<'
                 "Passes power flow for exactly ONE scan cycle when the bound signal transitions 0 -> 1 (and incoming power is TRUE). Edge history is tracked every scan regardless of upstream power.",
                 "Transmet le flux pendant exactement UN cycle lors du front montant 0 -> 1 de la variable (avec flux amont actif). L'état précédent du signal est suivi à chaque cycle.",
             ),
-            "--[P Cycle_Trigger ]--  (1-scan pulse on 0 -> 1 transition)",
+            lang.tr(
+                "--[P Cycle_Trigger ]--  (1-scan pulse on 0 -> 1 transition)",
+                "--[P Cycle_Trigger ]--  (Impulsion d'un cycle sur front 0 -> 1)",
+            ),
         ),
         symbol_card(
             "--[N]--",
@@ -67,7 +76,10 @@ pub(super) fn render_ld_contacts<'a, Message: 'a>(lang: UiLanguage) -> Element<'
                 "Passes power flow for exactly ONE scan cycle when the bound signal transitions 1 -> 0 (and incoming power is TRUE).",
                 "Transmet le flux pendant exactement UN cycle lors du front descendant 1 -> 0 de la variable (avec flux amont actif).",
             ),
-            "--[N Sensor_Clear ]--  (1-scan pulse on 1 -> 0 transition)",
+            lang.tr(
+                "--[N Sensor_Clear ]--  (1-scan pulse on 1 -> 0 transition)",
+                "--[N Sensor_Clear ]--  (Impulsion d'un cycle sur front 1 -> 0)",
+            ),
         ),
     ]
     .spacing(12)
@@ -117,7 +129,7 @@ pub(super) fn render_ld_coils<'a, Message: 'a>(lang: UiLanguage) -> Element<'a, 
                 "Sets target to TRUE when rung power is TRUE. Leaves target untouched when rung power drops.",
                 "Force la cible à VRAI quand le flux arrive. Ne la modifie pas lorsque le flux retombe.",
             ),
-            "Start_Pulse ---> --(S) Run_Latched --",
+            "Start_Pulse ---> --[S] Run_Latched --",
         ),
         symbol_card(
             "--[R]--",
@@ -127,7 +139,7 @@ pub(super) fn render_ld_coils<'a, Message: 'a>(lang: UiLanguage) -> Element<'a, 
                 "Forces target to FALSE when rung power is TRUE. Clears a previously latched Set coil.",
                 "Force la cible à FAUX quand le flux arrive. Annule l'effet d'une bobine Set.",
             ),
-            "Stop_Signal ---> --(R) Run_Latched --",
+            "Stop_Signal ---> --[R] Run_Latched --",
         ),
         symbol_card(
             "--(P)--",
@@ -169,15 +181,26 @@ pub(super) fn render_ld_branches<'a, Message: 'a>(lang: UiLanguage) -> Element<'
             "Les rungs Ladder supportent les chaînes en série, les branches parallèles OU imbriquées et plusieurs bobines en parallèle. Dans le Studio, déposez un contact sur un autre pour créer une branche parallèle."
         )),
         section_title(lang.tr("Series vs Parallel Power Flow", "Flux Série vs Parallèle")),
-        code_snippet(
-            "+-- Left Power Rail                                      Right Rail --+\n\
-             |                                                                     |\n\
-             |   +--[ Start_PB ]--+---[ Safety_OK ]---------------+---( Motor )----+  (OR Branch / Seal-In)\n\
-             |   |                |                               |\n\
-             |   +--[ Motor_Aux ]-+                               +---( Lamp_Run )-+  (Parallel Coil)\n\
-             |                                                                     |\n\
-             +---------------------------------------------------------------------+"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "+-- Left Power Rail                                      Right Rail --+\n",
+                "|                                                                     |\n",
+                "|   +--[ Start_PB ]--+---[ Safety_OK ]---------------+---( Motor )----+  (OR Branch / Seal-In)\n",
+                "|   |                |                               |\n",
+                "|   +--[ Motor_Aux ]-+                               +---( Lamp_Run )-+  (Parallel Coil)\n",
+                "|                                                                     |\n",
+                "+---------------------------------------------------------------------+"
+            ),
+            concat!(
+                "+-- Rail Gauche                                          Rail Droit --+\n",
+                "|                                                                     |\n",
+                "|   +--[ Start_PB ]--+---[ Safety_OK ]---------------+---( Motor )----+  (Branche OU / Auto-Maintien)\n",
+                "|   |                |                               |\n",
+                "|   +--[ Motor_Aux ]-+                               +---( Lamp_Run )-+  (Bobine Parallèle)\n",
+                "|                                                                     |\n",
+                "+---------------------------------------------------------------------+"
+            ),
+        )),
         callout_box(
             lang.tr(
                 "Non-Short-Circuiting Evaluation & Branch Dissolution",
@@ -236,13 +259,22 @@ pub(super) fn render_ld_compare_math<'a, Message: 'a>(lang: UiLanguage) -> Eleme
                 &["LE", "<=", lang.tr("Left less than or equal to Right", "Gauche inférieur ou égal à Droite")],
             ],
         ),
-        code_snippet(
-            "+-- Left Rail                                                      Right Rail --+\n\
-             |                                                                                |\n\
-             |   +--[ Start_PB ]--+---[ CMP: Tank_Level > 75.0 ]---------------+---( Fill_Stop )--+\n\
-             |                                                                                |\n\
-             +--------------------------------------------------------------------------------+"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "+-- Left Rail                                                      Right Rail --+\n",
+                "|                                                                                |\n",
+                "|   +--[ Start_PB ]--+---[ CMP: Tank_Level > 75.0 ]---------------+---( Fill_Stop )--+\n",
+                "|                                                                                |\n",
+                "+--------------------------------------------------------------------------------+"
+            ),
+            concat!(
+                "+-- Rail Gauche                                                    Rail Droit --+\n",
+                "|                                                                                |\n",
+                "|   +--[ Start_PB ]--+---[ CMP: Tank_Level > 75.0 ]---------------+---( Fill_Stop )--+\n",
+                "|                                                                                |\n",
+                "+--------------------------------------------------------------------------------+"
+            ),
+        )),
         section_title(lang.tr("Math & Move Operations (LdMathOp)", "Opérations Math & Move (LdMathOp)")),
         paragraph(lang.tr(
             "Math/Move blocks execute only when energized by incoming power flow (returning FALSE without modifying dest when unpowered, and TRUE after writing dest when energized).",
@@ -298,17 +330,30 @@ pub(super) fn render_ld_inline_fb<'a, Message: 'a>(lang: UiLanguage) -> Element<
             "Les rungs Ladder peuvent appeler toute instance de Bloc Fonctionnel Standard enregistrée (`LdElement::InlineFb`) directement sur le rail d'énergie."
         )),
         section_title(lang.tr("Execution & Pin Binding Contract", "Contrat d'Exécution & Brochage")),
-        code_snippet(
-            "+-- Left Rail                                                          Right Rail --+\n\
-             |                                                                                     |\n\
-             |   +--[ Sensor_Trip ]---+----[ TON: Timer_1 ]----+--------------( Valve_Open )---+   |\n\
-             |                        |  enable_pin: IN        |                                   |\n\
-             |                        |  PT := T#3s            |                                   |\n\
-             |                        |  ET => Elapsed         |                                   |\n\
-             |                        |  power_out = fb.q      |                                   |\n\
-             |                        +------------------------+                                   |\n\
-             +-------------------------------------------------------------------------------------+"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "+-- Left Rail                                                          Right Rail --+\n",
+                "|                                                                                     |\n",
+                "|   +--[ Sensor_Trip ]---+----[ TON: Timer_1 ]----+--------------( Valve_Open )---+   |\n",
+                "|                        |  enable_pin: IN        |                                   |\n",
+                "|                        |  PT := T#3s            |                                   |\n",
+                "|                        |  ET => Elapsed         |                                   |\n",
+                "|                        |  power_out = fb.q      |                                   |\n",
+                "|                        +------------------------+                                   |\n",
+                "+-------------------------------------------------------------------------------------+"
+            ),
+            concat!(
+                "+-- Rail Gauche                                                        Rail Droit --+\n",
+                "|                                                                                     |\n",
+                "|   +--[ Sensor_Trip ]---+----[ TON: Timer_1 ]----+--------------( Valve_Open )---+   |\n",
+                "|                        |  enable_pin: IN        |                                   |\n",
+                "|                        |  PT := T#3s            |                                   |\n",
+                "|                        |  ET => Elapsed         |                                   |\n",
+                "|                        |  power_out = fb.q      |                                   |\n",
+                "|                        +------------------------+                                   |\n",
+                "+-------------------------------------------------------------------------------------+"
+            ),
+        )),
         table_card(
             &[
                 lang.tr("Field", "Champ"),
@@ -390,7 +435,10 @@ pub(super) fn render_sfc_steps<'a, Message: 'a>(lang: UiLanguage) -> Element<'a,
                 "Automatically activated on scan 1 (and after Warm/Cold Restart). Every connected SFC graph component with transitions must contain at least one Initial step.",
                 "Activée automatiquement au cycle 1 (et après redémarrage Chaud/Froid). Chaque composante connexe comportant des transitions doit avoir au moins une étape initiale.",
             ),
-            "Step 0: Initial safe wait state",
+            lang.tr(
+                "Step 0: Initial safe wait state",
+                "Étape 0 : État initial d'attente sécurisé",
+            ),
         ),
         symbol_card(
             "[ 1 ]",
@@ -410,7 +458,10 @@ pub(super) fn render_sfc_steps<'a, Message: 'a>(lang: UiLanguage) -> Element<'a,
                 "Encapsulates a nested SfcProgram (`macro_sfc`) expanded at compile time. Requires an entry step (`SM_IN` or Initial step) and exit step (`SM_OUT`, or falls back to the last step). Macro steps without `macro_sfc` are rejected at compile time.",
                 "Encapsule un sous-grafcet (`macro_sfc`) développé à la compilation. Requiert une étape d'entrée (`SM_IN` ou Initiale) et de sortie (`SM_OUT`).",
             ),
-            "Studio Inspector: click 'Open Macro SFC [->]' and use '<- Back to Main SFC' breadcrumb",
+            lang.tr(
+                "Studio Inspector: click 'Open Macro SFC [->]' and use '<- Back to Main SFC' breadcrumb",
+                "Inspecteur Studio : cliquez 'Open Macro SFC [->]' puis le fil d'Ariane '<- Back to Main SFC'",
+            ),
         ),
     ]
     .spacing(12)

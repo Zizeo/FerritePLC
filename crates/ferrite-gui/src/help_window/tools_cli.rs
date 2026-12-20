@@ -4,7 +4,7 @@ use iced::Element;
 use iced::widget::column;
 
 use super::widgets::{
-    Availability, callout_box, code_snippet, paragraph, section_title, table_card, topic_header,
+    Availability, callout_box, paragraph, section_title, table_card, topic_header,
 };
 use crate::i18n::UiLanguage;
 use crate::theme::StudioTheme;
@@ -74,8 +74,8 @@ pub(super) fn render_studio_workspace<'a, Message: 'a>(lang: UiLanguage) -> Elem
             lang,
         ),
         paragraph(lang.tr(
-            "FerritePLC Studio is organized around four top menus (`File`, `PLC`, `Panels`, `Options`), a central multi-language editor, three collapsible/detachable dock panels, and three standalone tool windows.",
-            "FerritePLC Studio s'articule autour de quatre menus (`Fichier`, `API`, `Panneaux`, `Options`), d'un éditeur central, de trois panneaux détachables et de trois fenêtres d'outils autonomes."
+            "FerritePLC Studio is organized around four top menus (`File`, `PLC`, `Panels`, `Options`), a central multi-language editor, three collapsible/detachable dock panels, a persistent bottom status bar (live status dot/message, clickable diagnostics issue count, and `Modified` / `Saved` pill; the window title also appends `*` when unsaved), and three standalone tool windows.",
+            "FerritePLC Studio s'articule autour de quatre menus (`Fichier`, `API`, `Panneaux`, `Options`), d'un éditeur central, de trois panneaux détachables, d'une barre d'état inférieure persistante (indicateur de statut, compteur cliquable de diagnostics et badge `Modifié` / `Enregistré` ; le titre affiche aussi `*` si non enregistré) et de trois fenêtres d'outils autonomes."
         )),
         section_title(lang.tr("Multi-Window Panels & Explorer", "Panneaux Multi-Fenêtres & Explorateur")),
         table_card(
@@ -84,9 +84,9 @@ pub(super) fn render_studio_workspace<'a, Message: 'a>(lang: UiLanguage) -> Elem
                 lang.tr("Capabilities", "Capacités"),
             ],
             &[
-                &[lang.tr("Detachable Dock Panels (3)", "Panneaux Détachables (3)"), lang.tr("`Project Explorer` (left), `Memory & I/O Rack` (right), and `Bottom Diagnostics Dock` (`Diagnostics`, `Trend Oscilloscope`, `ISA-18.2 Alarms`, `Modbus TCP`, `GPIO / HAL`, `In-Scan Trace`) can each detach into independent OS windows via `Panels` or the detach icon; closing the OS window re-docks automatically.", "Explorateur de Projet, Rack Mémoire & E/S et Dock Inférieur (6 onglets) peuvent se détacher en fenêtres OS indépendantes ; fermer la fenêtre les ré-ancre automatiquement.")],
+                &[lang.tr("Detachable Dock Panels (3)", "Panneaux Détachables (3)"), lang.tr("`Project Explorer` (left), `Memory & I/O Rack` (right), and `Bottom Diagnostics Dock` (7 tabs: `Diagnostics`, `Trend Oscilloscope`, `ISA-18.2 Alarms`, `Modbus TCP`, `PROFIBUS DP`, `GPIO / HAL`, `In-Scan Trace`) can each detach into independent OS windows via `Panels` or the detach icon; closing the OS window re-docks automatically.", "Explorateur de Projet, Rack Mémoire & E/S et Dock Inférieur (7 onglets : `Diagnostics`, `Oscilloscope`, `Alarmes ISA-18.2`, `Modbus TCP`, `PROFIBUS DP`, `GPIO / HAL`, `Trace Synchrone`) peuvent se détacher en fenêtres OS indépendantes ; fermer la fenêtre les ré-ancre automatiquement.")],
                 &[lang.tr("Standalone Tool Windows (3)", "Fenêtres Autonomes (3)"), lang.tr("`Function Block Library`, `2D Digital Twin`, and `Help & Reference Manual (F1)` open as independent OS windows.", "`Bibliothèque de Blocs`, `Jumeau Numérique 2D` et `Aide & Manuel (F1)` s'ouvrent dans leurs propres fenêtres OS.")],
-                &[lang.tr("Project Explorer", "Explorateur de Projet"), lang.tr("Search POUs, see `*italic` unsaved markers, drag POUs to reorder execution, right-click a POU for `Save`/`Rename`/`Delete` (`Rename` rewrites cross-POU qualified references), and use inline `+ Add POU`.", "Filtre de recherche, marqueur `*italique`, réordonnancement par glisser-déposer, menu clic droit (`Sauvegarder`/`Renommer`/`Supprimer`) et ajout rapide `+ Add POU`.")],
+                &[lang.tr("Project Explorer", "Explorateur de Projet"), lang.tr("Search POUs, see `*italic` unsaved markers, drag POUs to reorder execution, right-click a POU for `Save`/`Rename`/`Delete` (`Rename` rewrites cross-POU qualified references), and use inline `+ Add POU`.", "Filtre de recherche, marqueur `*italique`, réordonnancement par glisser-déposer, menu clic droit (`Enregistrer`/`Renommer`/`Supprimer`) et ajout rapide `+ Ajouter POU`.")],
                 &[lang.tr("Themes & 5 Languages", "Thèmes & 5 Langues"), lang.tr("Switch `Dark Theme` / `Light Theme` in `Options` and cycle 5 UI languages (`EN`, `FR`, `DE`, `ES`, `IT`) via `Options -> Language` or the header button (persisted to `settings.json`). Note: Help Manual body is provided in EN & FR with EN fallback.", "Thèmes Sombre/Clair dans `Options` et 5 langues UI (`EN`, `FR`, `DE`, `ES`, `IT`) mémorisées dans `settings.json` (le Manuel d'Aide est en EN/FR avec repli EN).")],
                 &[lang.tr("JSON Clipboard (`Ctrl+C`/`Ctrl+V`)", "Presse-Papier JSON (`Ctrl+C`/`Ctrl+V`)"), lang.tr("Copies and pastes LD rungs, SFC step/transition selections (auto-renumbered, forced Normal, offset +2/+2), and FBD blocks (auto-suffixed `_2`/`_3`, offset +40/+40 px).", "Copie/colle des rungs LD, sélections SFC (renumérotées, décalage +2/+2) et blocs FBD (suffixe `_2`/`_3`, décalage +40/+40 px).")],
             ],
@@ -126,6 +126,7 @@ pub(super) fn render_canvas_shortcuts<'a, Message: 'a>(lang: UiLanguage) -> Elem
                 &["Ctrl + Y / Ctrl + Shift + Z", lang.tr("Redo", "Rétablir"), lang.tr("Restores the last undone operation.", "Rétablit la dernière modification annulée.")],
                 &["Ctrl + C / Ctrl + V", lang.tr("Copy / Paste", "Copier / Coller"), lang.tr("Copies/pastes selected LD rung, SFC selection, or FBD block.", "Copie/colle le rung LD, la sélection SFC ou le bloc FBD.")],
                 &["Delete", lang.tr("Delete Selected", "Supprimer Sélection"), lang.tr("Deletes the selected LD/SFC/FBD/Twin-Edit element (prompts modal only for SFC multi-delete > 1 item).", "Supprime l'élément sélectionné (fenêtre de confirmation uniquement pour suppression multiple SFC > 1).")],
+                &[lang.tr("Esc", "Échap"), lang.tr("Dismiss Overlay / Cancel", "Fermer / Annuler"), lang.tr("Closes open menus/submenus, POU or Digital Twin context menus, cancels inline POU rename, or dismisses open confirmation modals.", "Ferme les menus, menus contextuels (POU / Jumeau Numérique), annule un renommage de POU ou ferme les fenêtres de confirmation.")],
             ],
         ),
         section_title(lang.tr("Per-Canvas Mouse & Keyboard Controls", "Contrôles Souris & Clavier par Canvas")),
@@ -222,10 +223,6 @@ pub(super) fn render_tools_installer<'a, Message: 'a>(lang: UiLanguage) -> Eleme
                 &[lang.tr("Desktop Shortcut", "Raccourci Bureau"), lang.tr("Creates `%PUBLIC%\\Desktop\\FerritePLC.lnk`.", "Crée `%PUBLIC%\\Desktop\\FerritePLC.lnk`.")],
                 &[lang.tr("Installer CLI Flags", "Options CLI"), lang.tr("`-h`/`--help`, `--dry-run` (prints plan without modifying disk/registry), `--no-pause` (exit without waiting for Enter).", "`-h`/`--help`, `--dry-run` (simulation sans écriture), `--no-pause` (fermeture sans attente).")],
             ],
-        ),
-        code_snippet(
-            "# Build FerritePLC.exe first, then self-contained FerritePLC-Installer.exe:\n\
-             pwsh -File scripts/build-release.ps1          # or pass -Zip for release archive"
         ),
     ]
     .spacing(12)

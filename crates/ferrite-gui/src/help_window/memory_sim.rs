@@ -65,11 +65,11 @@ pub(super) fn render_mem_direct<'a, Message: 'a>(lang: UiLanguage) -> Element<'a
                 lang.tr("Default IEC Type", "Type CEI par Défaut"),
             ],
             &[
-                &["X", "1 bit", "Byte 0..=1023, Bit 0..=7", "BOOL"],
-                &["B", "8 bits (1 B)", "0..=1023", "INT (byte-backed)"],
-                &["W", "16 bits (2 B LE)", "0..=511", "INT"],
-                &["D", "32 bits (4 B LE)", "0..=255", "DINT"],
-                &["L", "64 bits (8 B LE)", "0..=127", "LWORD"],
+                &["X", "1 bit", lang.tr("Byte 0..=1023, Bit 0..=7", "Octet 0..=1023, Bit 0..=7"), "BOOL"],
+                &["B", lang.tr("8 bits (1 B)", "8 bits (1 o)"), "0..=1023", lang.tr("INT (byte-backed)", "INT (sur 1 octet)")],
+                &["W", lang.tr("16 bits (2 B LE)", "16 bits (2 o LE)"), "0..=511", "INT"],
+                &["D", lang.tr("32 bits (4 B LE)", "32 bits (4 o LE)"), "0..=255", "DINT"],
+                &["L", lang.tr("64 bits (8 B LE)", "64 bits (8 o LE)"), "0..=127", "LWORD"],
             ],
         ),
         callout_box(
@@ -113,12 +113,12 @@ pub(super) fn render_mem_tags<'a, Message: 'a>(lang: UiLanguage) -> Element<'a, 
             ],
             &[
                 &["BOOL", "1 bit", "TRUE / FALSE", "FALSE"],
-                &["SINT / INT / DINT / LINT", "8 / 16 / 32 / 64b", "Signed integers (i8 / i16 / i32 / i64)", "0"],
-                &["USINT / UINT / UDINT / ULINT", "8 / 16 / 32 / 64b", "Unsigned integers (u8 / u16 / u32 / u64)", "0"],
-                &["REAL / LREAL", "32 / 64b", "IEEE 754 single (f32) & double (f64) precision float", "0.0"],
-                &["BYTE / WORD / DWORD / LWORD", "8 / 16 / 32 / 64b", "Unsigned bit-strings (16#XX..16#...)", "0"],
-                &["TIME", "64b", "Unsigned duration in milliseconds (u64 ms, T#500ms, T#1d2h)", "T#0ms"],
-                &["STRING", "Dynamic", "UTF-8 character sequence", "''"],
+                &["SINT / INT / DINT / LINT", "8 / 16 / 32 / 64b", lang.tr("Signed integers (i8 / i16 / i32 / i64)", "Entiers signés (i8 / i16 / i32 / i64)"), "0"],
+                &["USINT / UINT / UDINT / ULINT", "8 / 16 / 32 / 64b", lang.tr("Unsigned integers (u8 / u16 / u32 / u64)", "Entiers non signés (u8 / u16 / u32 / u64)"), "0"],
+                &["REAL / LREAL", "32 / 64b", lang.tr("IEEE 754 single (f32) & double (f64) precision float", "Flottants IEEE 754 simple (f32) & double (f64) précision"), "0.0"],
+                &["BYTE / WORD / DWORD / LWORD", "8 / 16 / 32 / 64b", lang.tr("Unsigned bit-strings (16#XX..16#...)", "Chaînes de bits non signées (16#XX..16#...)"), "0"],
+                &["TIME", "64b", lang.tr("Unsigned duration in milliseconds (u64 ms, T#500ms, T#1d2h)", "Durée non signée en millisecondes (u64 ms, T#500ms, T#1d2h)"), "T#0ms"],
+                &["STRING", lang.tr("Dynamic", "Dynamique"), lang.tr("UTF-8 character sequence", "Chaîne de caractères UTF-8"), "''"],
             ],
         ),
         callout_box(
@@ -205,8 +205,8 @@ pub(super) fn render_sim_exec_forces<'a, Message: 'a>(lang: UiLanguage) -> Eleme
         ),
         section_title(lang.tr("Memory & I/O Rack Forcing", "Forçage dans le Rack Mémoire & E/S")),
         paragraph(lang.tr(
-            "Filter by `ALL`, `%I`, `%Q`, `%M`, or `SFC`. Click any `BOOL` tag value to toggle and force it. For numeric/string tags, type a value into `Force val:` and click the tag value to lock it; click again to unforce.",
-            "Filtrez par `ALL`, `%I`, `%Q`, `%M` ou `SFC`. Cliquez sur la valeur d'un `BOOL` pour le basculer et le forcer. Pour un tag numérique/chaîne, saisissez `Force val:` puis cliquez sur la valeur ; recliquez pour déforcer."
+            "Filter by `ALL`, `%I`, `%Q`, `%M`, or `SFC`. Click any `BOOL` tag value to toggle and force it (forced `BOOL` and numeric tags display a lock icon and red highlight). For numeric/string tags, type a value into `Force val:` and click the tag value to lock it; click again to unforce.",
+            "Filtrez par `ALL`, `%I`, `%Q`, `%M` ou `SFC`. Cliquez sur la valeur d'un `BOOL` pour le basculer et le forcer (les tags `BOOL` et numériques forcés affichent un cadenas et un surlignage rouge). Pour un tag numérique/chaîne, saisissez `Val forçage :` puis cliquez sur la valeur ; recliquez pour déforcer."
         )),
         callout_box(
             lang.tr("[!] FORCES ACTIVE Banner", "Bannière [!] FORÇAGES ACTIFS"),
@@ -243,10 +243,10 @@ pub(super) fn render_sim_alarms_retain<'a, Message: 'a>(lang: UiLanguage) -> Ele
                 lang.tr("Studio Panel Display", "Affichage dans le Panneau Studio"),
             ],
             &[
-                &["Normal", lang.tr("Condition FALSE & acknowledged", "Condition FAUX & acquittée"), lang.tr("Hidden from Active Alarms table; visible in SOE journal.", "Absente de la table active ; visible dans le journal SOE.")],
-                &["ActiveUnacknowledged", lang.tr("Condition turns TRUE", "Condition passe à VRAI"), lang.tr("Listed in Active Alarms with `UNACK` badge and per-row `ACK` button.", "Affichée dans Alarmes Actives avec badge `UNACK` et bouton `ACK`.")],
-                &["ActiveAcknowledged", lang.tr("Operator clicks ACK / Acknowledge All", "Opérateur clique ACK / Tout Acquitter"), lang.tr("Listed in Active Alarms with `ACKED` badge while condition stays TRUE.", "Affichée dans Alarmes Actives avec badge `ACKED` tant que la condition reste VRAIE.")],
-                &["ClearedUnacknowledged", lang.tr("Condition clears before ACK", "Condition disparaît avant ACK"), lang.tr("Counted in the top Unack badge and SOE journal until `Acknowledge All` clears it to Normal.", "Comptée dans le compteur Unack et le journal SOE jusqu'à `Tout Acquitter`.")],
+                &["Normal", lang.tr("Condition FALSE & acknowledged", "Condition FAUX & acquittée"), lang.tr("Hidden from Active Alarms table; shown as `NORMAL` in SOE journal.", "Absente de la table active ; affichée `NORMAL` dans le journal SOE.")],
+                &["ActiveUnacknowledged", lang.tr("Condition turns TRUE", "Condition passe à VRAI"), lang.tr("Listed in Active Alarms with `UNACK` badge and `ACK` button; shown as `ACTIVE (UNACK)` in SOE journal.", "Affichée dans Alarmes Actives (`UNACK` + bouton `ACK`) et `ACTIVE (UNACK)` dans le journal SOE.")],
+                &["ActiveAcknowledged", lang.tr("Operator clicks ACK / Acknowledge All", "Opérateur clique ACK / Tout Acquitter"), lang.tr("Listed in Active Alarms with `ACKED` badge while TRUE; shown as `ACTIVE (ACK)` in SOE journal.", "Affichée dans Alarmes Actives (`ACKED`) tant que VRAIE et `ACTIVE (ACK)` dans le journal SOE.")],
+                &["ClearedUnacknowledged", lang.tr("Condition clears before ACK", "Condition disparaît avant ACK"), lang.tr("Counted in the Unack badge and shown as `CLEARED (UNACK)` in SOE journal until `Acknowledge All`.", "Comptée dans le badge Unack et affichée `CLEARED (UNACK)` dans le journal SOE jusqu'à `Tout Acquitter`.")],
             ],
         ),
         callout_box(
@@ -274,7 +274,7 @@ pub(super) fn render_sim_trend_plotter<'a, Message: 'a>(lang: UiLanguage) -> Ele
         ),
         paragraph(lang.tr(
             "The Bottom Dock `Trend Oscilloscope` tab streams real-time closed-loop regulation waveforms directly from the runtime without adding hot-path heap allocations.",
-            "L'onglet `Oscilloscope Tendances` du dock inférieur affiche en direct les courbes de régulation sans surcoût mémoire sur le cycle."
+            "L'onglet `Oscilloscope` du dock inférieur affiche en direct les courbes de régulation sans surcoût mémoire sur le cycle."
         )),
         section_title(lang.tr("Current Studio Oscilloscope Behavior", "Fonctionnement Actuel de l'Oscilloscope")),
         table_card(
@@ -284,8 +284,8 @@ pub(super) fn render_sim_trend_plotter<'a, Message: 'a>(lang: UiLanguage) -> Ele
             ],
             &[
                 &[lang.tr("Pre-Wired Channels (4)", "Voies Pré-Câblées (4)"), lang.tr("Automatically samples `SP`, `PV`, `OUT`, and `ERR` from the first corrector/PID Function Block in `fb_instances.toml`.", "Échantillonne automatiquement `SP`, `PV`, `OUT` et `ERR` du premier bloc correcteur/PID de `fb_instances.toml`.")],
-                &[lang.tr("Window & Buffer", "Fenêtre & Tampon"), lang.tr("Fixed 30-second sliding time window (`time_window_s = 30.0`), 2,000 samples per channel, auto-scaled Y axis (`0..100` min bounds).", "Fenêtre glissante de 30 s (`time_window_s = 30.0`), 2 000 points par voie, échelle Y automatique.")],
-                &[lang.tr("Controls", "Commandes"), lang.tr("`Pause` / `Resume` sampling and `Clear` waveform history. (For arbitrary tag capture, use the `In-Scan Trace` tab.)", "`Pause` / `Reprendre` et `Effacer`. (Pour capturer n'importe quelle variable, utilisez l'onglet `Trace In-Scan`.)")],
+                &[lang.tr("Window & Buffer", "Fenêtre & Tampon"), lang.tr("Selectable sliding time window (`10s`, `30s`, or `60s`; default `30s`, clamped `5..300 s`), 2,000 samples per channel, auto-scaled Y axis (`0..100` min bounds) computed over the visible window.", "Fenêtre glissante sélectionnable (`10s`, `30s` ou `60s` ; `30s` par défaut, bornée `5..300 s`), 2 000 points par voie, échelle Y automatique sur la fenêtre visible.")],
+                &[lang.tr("Controls", "Commandes"), lang.tr("`Pause` / `Resume` (freezes the time axis without gaps on resume), `Clear`, `10s`/`30s`/`60s` window selector, and clickable channel legend chips with live values to toggle `SP`/`PV`/`OUT`/`ERR`. (For arbitrary tag capture, use `In-Scan Trace`.)", "`Pause` / `Reprendre` (fige l'axe du temps sans saut à la reprise), `Effacer`, sélecteur `10s`/`30s`/`60s` et pastilles de légende cliquables avec valeurs en direct. (Pour tracer d'autres variables, utilisez `Trace Synchrone`.)")],
             ],
         ),
     ]
@@ -307,7 +307,7 @@ pub(super) fn render_sim_breakpoints_trace<'a, Message: 'a>(
         ),
         paragraph(lang.tr(
             "Inspect exact scan-by-scan execution using Commissioning Breakpoints (Bottom Dock -> `Diagnostics` right pane) and the synchronous `In-Scan Trace` ring buffer.",
-            "Analysez l'exécution cycle par cycle grâce aux Points d'Arrêt (`Diagnostics`, volet droit) et à l'enregistreur synchrone `Trace In-Scan`."
+            "Analysez l'exécution cycle par cycle grâce aux Points d'Arrêt (`Diagnostics`, volet droit) et à l'enregistreur synchrone `Trace Synchrone`."
         )),
         section_title(lang.tr("Commissioning Breakpoints", "Points d'Arrêt de Mise au Point")),
         table_card(
@@ -324,7 +324,7 @@ pub(super) fn render_sim_breakpoints_trace<'a, Message: 'a>(
         section_title(lang.tr("In-Scan Synchronous Trace (`TraceBuffer`)", "Trace Synchrone In-Scan (`TraceBuffer`)")),
         paragraph(lang.tr(
             "In the `In-Scan Trace` tab, enter tag names (separated by commas, spaces, or semicolons) and a ring-buffer capacity (default `100`), then click `Start Trace`. The runtime captures exact tag snapshots at Phase 4 using recycled pre-allocated buffers. Click `Drain Samples` to inspect the latest 50 rows (`Scan #`, `Time ms`, `tag = value`).",
-            "Dans l'onglet `Trace In-Scan`, saisissez les noms de variables (séparés par virgule, espace ou point-virgule) et la capacité (100 par défaut), puis cliquez `Démarrer Trace`. Utilisez `Vider / Lire` pour afficher les 50 derniers échantillons."
+            "Dans l'onglet `Trace Synchrone`, saisissez les noms de variables (séparés par virgule, espace ou point-virgule) et la capacité (100 par défaut), puis cliquez `Démarrer Trace`. Utilisez `Récupérer Échantillons` pour afficher les 50 derniers échantillons."
         )),
     ]
     .spacing(12)
@@ -346,25 +346,46 @@ pub(super) fn render_sim_scenarios<'a, Message: 'a>(lang: UiLanguage) -> Element
             "Définissez vos tests de non-régression déterministes dans `sim/scenarios.toml`. Exécutez-les dans le Studio (`Scenarios` ou `API -> Exécuter Scénarios`) ou en CI (`ferrite sim --headless [--format json]`)."
         )),
         section_title(lang.tr("Scenario Schema & Assertions", "Schéma de Scénario & Assertions")),
-        code_snippet(
-            "[[scenarios]]\n\
-             name = \"Batch_Startup\"\n\
-             total_scans = 50\n\
-             \n\
-             [[scenarios.steps]]\n\
-             scan = 1\n\
-             set = { Start_Button = true }\n\
-             expect = { Safety_OK = true }\n\
-             \n\
-             [[scenarios.asserts]]\n\
-             sfc_step = \"batch_seq.X1\"     # checks <step>.state (defaults to true)\n\
-             \n\
-             [[scenarios.asserts]]\n\
-             fb = \"Mix_Timer.ET\"           # or fb = \"Mix_Timer\", field = \"ET\"\n\
-             op = \"in_range\"               # ==, !=, <, <=, >, >=, in_range\n\
-             min = 500\n\
-             max = 2000"
-        ),
+        code_snippet(lang.tr(
+            concat!(
+                "[[scenarios]]\n",
+                "name = \"Batch_Startup\"\n",
+                "total_scans = 50\n",
+                "\n",
+                "[[scenarios.steps]]\n",
+                "scan = 1\n",
+                "set = { Start_Button = true }\n",
+                "expect = { Safety_OK = true }\n",
+                "\n",
+                "[[scenarios.asserts]]\n",
+                "sfc_step = \"batch_seq.X1\"     # checks <step>.state (defaults to true)\n",
+                "\n",
+                "[[scenarios.asserts]]\n",
+                "fb = \"Mix_Timer.ET\"           # or fb = \"Mix_Timer\", field = \"ET\"\n",
+                "op = \"in_range\"               # ==, !=, <, <=, >, >=, in_range\n",
+                "min = 500\n",
+                "max = 2000"
+            ),
+            concat!(
+                "[[scenarios]]\n",
+                "name = \"Batch_Startup\"\n",
+                "total_scans = 50\n",
+                "\n",
+                "[[scenarios.steps]]\n",
+                "scan = 1\n",
+                "set = { Start_Button = true }\n",
+                "expect = { Safety_OK = true }\n",
+                "\n",
+                "[[scenarios.asserts]]\n",
+                "sfc_step = \"batch_seq.X1\"     # vérifie <étape>.state (vrai par défaut)\n",
+                "\n",
+                "[[scenarios.asserts]]\n",
+                "fb = \"Mix_Timer.ET\"           # ou fb = \"Mix_Timer\", field = \"ET\"\n",
+                "op = \"in_range\"               # ==, !=, <, <=, >, >=, in_range\n",
+                "min = 500\n",
+                "max = 2000"
+            ),
+        )),
         callout_box(
             lang.tr("Execution Order", "Ordre d'Exécution"),
             lang.tr(

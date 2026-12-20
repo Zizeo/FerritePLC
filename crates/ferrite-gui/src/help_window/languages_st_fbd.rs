@@ -31,7 +31,27 @@ IF %IX0.0 AND bFlag THEN
 END_IF;
 END_PROGRAM";
 
+pub(super) const ST_EXAMPLE_LITERALS_FR: &str = "PROGRAM Demo_Literals
+VAR
+    bFlag : BOOL := TRUE;
+    nCount : DINT := 142;
+    fPressure : REAL := 101.325;
+    tDelay : TIME := T#5250ms;
+    sMessage : STRING := 'FerritePLC Ready';
+    xOut : BOOL := FALSE;
+END_VAR
+(* Commentaire bloc : les commentaires // sur une ligne fonctionnent aussi *)
+// Piloter une sortie physique et lire un bit d'entrée
+IF %IX0.0 AND bFlag THEN
+    %MW10 := nCount + 1;
+    xOut := TRUE;
+END_IF;
+END_PROGRAM";
+
 pub(super) const ST_EXAMPLE_FB_CALL: &str = "// Invoke a registered Function Block instance with named pins
+Mix_Timer(IN := Start_Permissive, PT := T#5s, Q => Mix_Done, ET => Mix_Elapsed);";
+
+pub(super) const ST_EXAMPLE_FB_CALL_FR: &str = "// Appeler une instance de Bloc Fonctionnel enregistrée avec broches nommées
 Mix_Timer(IN := Start_Permissive, PT := T#5s, Q => Mix_Done, ET => Mix_Elapsed);";
 
 pub(super) const ST_EXAMPLE_IF_CASE: &str = "IF Tank_Level > 95.0 THEN
@@ -82,6 +102,35 @@ UNTIL Timeout_Counter <= 0
 END_REPEAT;
 END_PROGRAM";
 
+pub(super) const ST_EXAMPLE_LOOPS_FR: &str = "PROGRAM Loop_Demo
+VAR
+    i : DINT := 0;
+    Total : DINT := 0;
+    Timeout_Counter : DINT := 0;
+END_VAR
+(* Boucle FOR bornée *)
+FOR i := 0 TO 9 BY 1 DO
+    Total := Total + i;
+    IF Total > 20 THEN
+        EXIT;
+    END_IF;
+END_FOR;
+
+(* Boucle WHILE avec CONTINUE *)
+WHILE Sensor_Busy AND Timeout_Counter < 100 DO
+    Timeout_Counter := Timeout_Counter + 1;
+    IF Skip_Sample THEN
+        CONTINUE;
+    END_IF;
+END_WHILE;
+
+(* Boucle REPEAT ... UNTIL à test en fin *)
+REPEAT
+    Timeout_Counter := Timeout_Counter - 1;
+UNTIL Timeout_Counter <= 0
+END_REPEAT;
+END_PROGRAM";
+
 pub(super) const ST_FUNC_EXAMPLE: &str = "FUNCTION Clamp_Scale : REAL
 VAR_INPUT
     Raw_mA : REAL;
@@ -94,6 +143,11 @@ Clamp_Scale := ((Clamped - 4.0) / 16.0) * 100.0;
 END_FUNCTION";
 
 pub(super) const ST_EXAMPLE_MATH: &str = "(* Scaling analog 4-20mA sensor to 0-100% and computing power *)
+Raw_Clamped := LIMIT(4.0, Raw_Input_mA, 20.0);
+Percentage := ((Raw_Clamped - 4.0) / 16.0) * 100.0;
+Power_Sq := EXPT(Voltage, 2.0) / Resistance;";
+
+pub(super) const ST_EXAMPLE_MATH_FR: &str = "(* Mise à l'échelle d'un capteur 4-20 mA vers 0-100 % et calcul de puissance *)
 Raw_Clamped := LIMIT(4.0, Raw_Input_mA, 20.0);
 Percentage := ((Raw_Clamped - 4.0) / 16.0) * 100.0;
 Power_Sq := EXPT(Voltage, 2.0) / Resistance;";
@@ -117,10 +171,14 @@ END_PROGRAM";
 #[cfg(test)]
 pub(super) const ALL_ST_PROGRAM_SNIPPETS: &[(&str, &str)] = &[
     ("ST_EXAMPLE_LITERALS", ST_EXAMPLE_LITERALS),
+    ("ST_EXAMPLE_LITERALS_FR", ST_EXAMPLE_LITERALS_FR),
     ("ST_EXAMPLE_FB_CALL", ST_EXAMPLE_FB_CALL),
+    ("ST_EXAMPLE_FB_CALL_FR", ST_EXAMPLE_FB_CALL_FR),
     ("ST_EXAMPLE_IF_CASE", ST_EXAMPLE_IF_CASE),
     ("ST_EXAMPLE_LOOPS", ST_EXAMPLE_LOOPS),
+    ("ST_EXAMPLE_LOOPS_FR", ST_EXAMPLE_LOOPS_FR),
     ("ST_EXAMPLE_MATH", ST_EXAMPLE_MATH),
+    ("ST_EXAMPLE_MATH_FR", ST_EXAMPLE_MATH_FR),
     ("ST_EXAMPLE_STRING_BIT", ST_EXAMPLE_STRING_BIT),
 ];
 
@@ -189,8 +247,8 @@ pub(super) fn render_st_syntax<'a, Message: 'a>(lang: UiLanguage) -> Element<'a,
             ],
         ),
         section_title(lang.tr("Programs, Literals, Direct I/O & FB Calls", "Programmes, Littéraux & Appels FB")),
-        code_snippet(ST_EXAMPLE_LITERALS),
-        code_snippet(ST_EXAMPLE_FB_CALL),
+        code_snippet(lang.tr(ST_EXAMPLE_LITERALS, ST_EXAMPLE_LITERALS_FR)),
+        code_snippet(lang.tr(ST_EXAMPLE_FB_CALL, ST_EXAMPLE_FB_CALL_FR)),
         callout_box(
             lang.tr("ST Lexer & Studio Editor Notes", "Particularités du Lexer ST & Éditeur Studio"),
             lang.tr(
@@ -221,7 +279,7 @@ pub(super) fn render_st_control_flow<'a, Message: 'a>(lang: UiLanguage) -> Eleme
         section_title("IF ... ELSIF ... ELSE & CASE ... OF"),
         code_snippet(ST_EXAMPLE_IF_CASE),
         section_title("FOR, WHILE, REPEAT ... UNTIL, EXIT & CONTINUE"),
-        code_snippet(ST_EXAMPLE_LOOPS),
+        code_snippet(lang.tr(ST_EXAMPLE_LOOPS, ST_EXAMPLE_LOOPS_FR)),
         section_title("FUNCTION ... END_FUNCTION & RETURN"),
         code_snippet(ST_FUNC_EXAMPLE),
         callout_box(
@@ -284,7 +342,7 @@ pub(super) fn render_st_math<'a, Message: 'a>(lang: UiLanguage) -> Element<'a, M
                 &["MUX(K, IN0, IN1, ...)", "2..N args", lang.tr("Multiplexer: selects 0-based input K from IN0..", "Multiplexeur : sélectionne l'entrée d'indice K (base 0)")],
             ],
         ),
-        code_snippet(ST_EXAMPLE_MATH),
+        code_snippet(lang.tr(ST_EXAMPLE_MATH, ST_EXAMPLE_MATH_FR)),
     ]
     .spacing(12)
     .into()
@@ -344,10 +402,10 @@ pub(super) fn render_st_string_bit_convert<'a, Message: 'a>(
             ],
             &[
                 &[lang.tr("Core Numeric / Bool / Time", "Numérique / Bool / Temps"), "INT_TO_REAL, DINT_TO_REAL, BOOL_TO_REAL, TIME_TO_REAL, REAL_TO_INT, DINT_TO_INT, BOOL_TO_INT, REAL_TO_DINT, INT_TO_DINT, BOOL_TO_DINT, TIME_TO_DINT, INT_TO_BOOL, DINT_TO_BOOL, REAL_TO_BOOL"],
-                &[lang.tr("64-bit Float (LREAL)", "Flottant 64 bits (LREAL)"), "{REAL, INT, DINT, LINT, BOOL, TIME} <-> LREAL (12 pairs)"],
+                &[lang.tr("64-bit Float (LREAL)", "Flottant 64 bits (LREAL)"), lang.tr("{REAL, INT, DINT, LINT, BOOL, TIME} <-> LREAL (12 pairs)", "{REAL, INT, DINT, LINT, BOOL, TIME} <-> LREAL (12 paires)")],
                 &[lang.tr("Signed / Unsigned Widths", "Entiers Signés / Non-Signés"), "SINT <-> {INT, DINT, LINT, REAL}; USINT <-> INT; UINT <-> {INT, DINT}; UDINT <-> DINT; ULINT <-> LINT; {INT, DINT} <-> LINT"],
                 &[lang.tr("Bit-Strings", "Chaînes de Bits"), "BYTE <-> {INT, DINT, USINT, BOOL}; WORD <-> {INT, DINT, UINT}; DWORD <-> {DINT, UDINT}; LWORD <-> {LINT, ULINT}"],
-                &[lang.tr("String Formatting & Parsing", "Chaînes <-> Valeurs"), "{INT, DINT, REAL, LREAL, BOOL, TIME} <-> STRING (12 pairs)"],
+                &[lang.tr("String Formatting & Parsing", "Chaînes <-> Valeurs"), lang.tr("{INT, DINT, REAL, LREAL, BOOL, TIME} <-> STRING (12 pairs)", "{INT, DINT, REAL, LREAL, BOOL, TIME} <-> STRING (12 paires)")],
             ],
         ),
         code_snippet(ST_EXAMPLE_STRING_BIT),
@@ -609,7 +667,7 @@ pub(super) fn render_fbd_custom_composite<'a, Message: 'a>(
         ),
         paragraph(lang.tr(
             "Build reusable custom Function Blocks in Structured Text from the Function Block Library window (`Panels -> Function Block Library` or `Library...` in an FBD tab).",
-            "Créez des Blocs Fonctionnels personnalisés en Texte Structuré depuis la fenêtre Bibliothèque de Blocs (`Panneaux -> Bibliothèque de Blocs Fonctionnels` ou `Library...` en FBD)."
+            "Créez des Blocs Fonctionnels personnalisés en Texte Structuré depuis la fenêtre Bibliothèque de Blocs (`Panneaux -> Bibliothèque de Blocs Fonctionnels` ou `Bibliothèque...` en FBD)."
         )),
         section_title(lang.tr("How Custom FBD Blocks Work", "Fonctionnement des Blocs Personnalisés")),
         table_card(
@@ -636,7 +694,7 @@ pub(super) fn render_fbd_custom_composite<'a, Message: 'a>(
                     lang.tr("3. Instantiate on Canvas", "3. Instanciation sur Canvas"),
                     lang.tr(
                         "Clicking `+ Add` copies the `CompositeFbDef` (including `st_code`) into that FBD POU's `.fbd.json` `composites` list so the project remains self-contained. Supports `Edit` and Delete.",
-                        "Cliquer `+ Add` copie la définition `CompositeFbDef` dans la section `composites` du `.fbd.json` pour garder le projet autonome.",
+                        "Cliquer `+ Ajouter` copie la définition `CompositeFbDef` dans la section `composites` du `.fbd.json` pour garder le projet autonome. Gère `Modifier` et la suppression.",
                     ),
                 ],
                 &[
@@ -652,7 +710,7 @@ pub(super) fn render_fbd_custom_composite<'a, Message: 'a>(
             lang.tr("Editing Custom Blocks", "Modification des Blocs Personnalisés"),
             lang.tr(
                 "To inspect or edit a custom ST block's logic or pins, use `Edit` inside the Function Block Library window (there is no double-click sub-diagram tab on the FBD canvas).",
-                "Pour modifier la logique ou les broches d'un bloc personnalisé, utilisez le bouton `Edit` dans la Bibliothèque de Blocs (il n'y a pas d'onglet par double-clic sur le canvas FBD)."
+                "Pour modifier la logique ou les broches d'un bloc personnalisé, utilisez le bouton `Modifier` dans la Bibliothèque de Blocs (il n'y a pas d'onglet par double-clic sur le canvas FBD)."
             ),
             StudioTheme::ACCENT_AMBER,
         ),
